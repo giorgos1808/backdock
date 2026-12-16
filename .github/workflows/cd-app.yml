@@ -45,7 +45,7 @@ jobs:
     environment: ${{ inputs.environment || 'dev' }}
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # The AZURE_* variables live on the GitHub Environment, which a job-level
       # `if` can't see (it's evaluated before the environment is attached), so
@@ -71,14 +71,14 @@ jobs:
             echo "::notice::Skipping deploy: AZURE_CLIENT_ID/AZURE_TENANT_ID/AZURE_SUBSCRIPTION_ID are not set on the '$TARGET_ENV' GitHub Environment. See terraform/README.md."
           fi
 
-      - uses: azure/login@v2
+      - uses: azure/login@v3
         if: steps.azure.outputs.configured == 'true'
         with:
           client-id: ${{ vars.AZURE_CLIENT_ID }}
           tenant-id: ${{ vars.AZURE_TENANT_ID }}
           subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
 
-      - uses: docker/login-action@v3
+      - uses: docker/login-action@v4
         if: steps.azure.outputs.configured == 'true'
         with:
           registry: ghcr.io
