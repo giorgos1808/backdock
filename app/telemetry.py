@@ -3,8 +3,7 @@ import os
 
 from flask import Flask
 from opentelemetry import metrics, trace
-from opentelemetry._logs import set_logger_provider
-from opentelemetry.exporter.otlp.proto.http._log_exporter import OTLPLogExporter
+from opentelemetry.exporter.otlp.proto.http.log_exporter import OTLPLogExporter
 from opentelemetry.exporter.otlp.proto.http.metric_exporter import OTLPMetricExporter
 from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
 from opentelemetry.instrumentation.flask import FlaskInstrumentor
@@ -12,8 +11,9 @@ from opentelemetry.instrumentation.logging import LoggingInstrumentor
 from opentelemetry.instrumentation.psycopg import PsycopgInstrumentor
 from opentelemetry.instrumentation.requests import RequestsInstrumentor
 from opentelemetry.instrumentation.urllib3 import URLLib3Instrumentor
-from opentelemetry.sdk._logs import LoggerProvider, LoggingHandler
-from opentelemetry.sdk._logs.export import BatchLogRecordProcessor
+from opentelemetry.logs import set_logger_provider
+from opentelemetry.sdk.logs import LoggerProvider
+from opentelemetry.sdk.logs.export import BatchLogRecordProcessor
 from opentelemetry.sdk.metrics import MeterProvider
 from opentelemetry.sdk.metrics.export import PeriodicExportingMetricReader
 from opentelemetry.sdk.resources import SERVICE_NAME, Resource
@@ -48,12 +48,16 @@ def configure_telemetry(app: Flask) -> None:
     )
     metrics.set_meter_provider(meter_provider)
 
-    LoggingInstrumentor().instrument(set_logging_format=True)
-
     logger_provider = LoggerProvider(resource=resource)
     logger_provider.add_log_record_processor(BatchLogRecordProcessor(OTLPLogExporter()))
     set_logger_provider(logger_provider)
-    logging.getLogger().addHandler(LoggingHandler(logger_provider=logger_provider))
+
+    # Since 0.67b0 this also attaches the OTLP LoggingHandler to the root
+    # logger (the SDK's own LoggingHandler was removed in 1.46), bound to the
+    # provider registered at call time — so it must run after
+    # set_logger_provider above. Adding a handler by hand as well would
+    # export every record twice.
+    LoggingInstrumentor().instrument(set_logging_format=True)
 
     FlaskInstrumentor().instrument_app(app)
     PsycopgInstrumentor().instrument()
