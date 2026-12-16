@@ -1,4 +1,4 @@
-"""Upload validation and safe serving, shared by every upload and download route.
+"""Upload validation, persistence, and safe serving, shared by every upload and download route.
 
 Validation checks both the file extension *and* the file's leading bytes, and
 the content type stored with the blob comes from those bytes, never from the
@@ -8,7 +8,11 @@ Serving applies an allowlist on the way back out as well, which also covers
 blobs stored before validation existed.
 """
 
-from flask import Response
+from flask import Response, current_app
+from sqlalchemy.exc import SQLAlchemyError
+
+from app.extensions import db
+from app.services.storage import discard_blob
 
 # Size is enforced globally by Flask's MAX_CONTENT_LENGTH (app/__init__.py),
 # which applies to every route, v1 and v2 alike.
@@ -105,3 +109,26 @@ def safe_file_response(data: bytes, content_type: str | None, download_name: str
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["Cache-Control"] = "private, no-store"
     return response
+
+
+def persist_or_discard(storage, blob_name: str, write):
+    """Run `write` and commit. On failure, roll back and delete the blob.
+
+    The blob is uploaded before the row exists, so a failed commit would
+    otherwise leave it orphaned. `write` may flush. SQLAlchemyError is the
+    expected failure (a value that still doesn't fit, or the database being
+    down); any other error from `write` or the commit takes the same cleanup
+    path and is re-raised unchanged.
+    """
+    try:
+        result = write()
+        db.session.commit()
+        return result
+    except Exception:
+        current_app.logger.exception("Saving an upload failed; discarding blob %s", blob_name)
+        try:
+            db.session.rollback()
+        except SQLAlchemyError:
+            current_app.logger.exception("Session rollback failed after a failed upload save")
+        discard_blob(storage, blob_name)
+        raise

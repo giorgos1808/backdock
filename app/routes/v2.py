@@ -9,6 +9,7 @@ from itertools import chain
 from azure.core.exceptions import HttpResponseError
 from flask import Blueprint, abort, jsonify, redirect, render_template, request, url_for
 from sqlalchemy import and_, func
+from sqlalchemy.exc import SQLAlchemyError
 
 from app.extensions import db
 from app.models import OrderItem, Product, ProductForecast, ProductLabel, Scan, SupplierOrder
@@ -22,6 +23,7 @@ from app.services.forecasting import (
 from app.services.labels import create_label_from_upload
 from app.services.orders import create_order_from_upload
 from app.services.reconciliation import MATCH_THRESHOLD, order_status, reconciliation_summary
+from app.services.storage import StorageUploadError
 from app.services.uploads import UploadError
 
 CONFIDENCE_FLAG_THRESHOLD = 0.80
@@ -35,6 +37,13 @@ RESOLVE_ACTIONS = {"reject", "accept_anyway", "reassign"}
 
 def _wants_json() -> bool:
     return request.accept_mimetypes.best == "application/json" or request.is_json
+
+
+def _upload_failed(message: str, status: int):
+    """JSON for API clients; the HTML error page for the camera form."""
+    if _wants_json():
+        return jsonify({"error": message}), status
+    abort(status, description=message)
 
 
 def _ordinal(n: int) -> str:
@@ -286,6 +295,10 @@ def resolve_exception(order_id, label_id):
         label.matched_order_item_id = item.id
         label.match_status = "matched"
 
+    # Durable across later edits: match_status "matched" is also what the
+    # automatic matcher writes, so a reassignment cannot be recognised from
+    # the status alone. PATCH skips rematching while this is set.
+    label.manually_resolved = True
     db.session.commit()
 
     if _wants_json():
@@ -342,6 +355,10 @@ def upload_order():
         abort(400, description=str(exc))
     except HttpResponseError:
         abort(502)
+    except StorageUploadError as exc:
+        return _upload_failed(str(exc), 502)
+    except SQLAlchemyError:
+        return _upload_failed("Could not save the order", 500)
 
     return redirect(url_for("v2.order_scan", order_id=order.id))
 
@@ -402,6 +419,10 @@ def upload_label(order_id):
         abort(400, description=str(exc))
     except HttpResponseError:
         abort(502)
+    except StorageUploadError as exc:
+        return _upload_failed(str(exc), 502)
+    except SQLAlchemyError:
+        return _upload_failed("Could not save the label", 500)
 
     return redirect(url_for("v2.label_result", order_id=order_id, label_id=label.id))
 

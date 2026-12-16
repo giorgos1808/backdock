@@ -74,6 +74,17 @@ the old code can't run against the new schema, you need the downgrade too —
 which is why additive migrations (add nullable column, backfill, then make it
 non-null in a later release) are strongly preferred over destructive ones.
 
+The `products.normalized_name` migration is not purely additive. Before it
+creates the unique index it merges catalog rows that fold to the same name
+(oldest row kept; order items, labels, and forecasts repointed). Downgrading
+drops the column and the index; it does not restore the rows it merged. If
+the migration refuses to add the index, the error names the normalized names
+that still collide — rename or merge those by hand and run it again.
+
+A scan, order, or label whose database write fails has its blob deleted. If
+that delete also fails, the log names the blob (`left in storage after a
+failed save and needs cleanup`) — that name is the cleanup list.
+
 ## The app is up but returning errors
 
 1. **Logs:**

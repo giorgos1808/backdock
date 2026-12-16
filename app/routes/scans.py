@@ -3,11 +3,20 @@ from datetime import UTC, datetime
 from azure.core.exceptions import HttpResponseError, ResourceNotFoundError
 from flask import Blueprint, current_app, jsonify, render_template, request
 from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
 
 from app.extensions import db
 from app.metrics import scans_processed
 from app.models import SEARCH_VECTOR_SQL, Scan, ScanReview
-from app.services.uploads import IMAGE_EXTENSIONS, UploadError, read_validated_upload, safe_file_response
+from app.services.storage import StorageUploadError, upload_original
+from app.services.text import clamp_filename
+from app.services.uploads import (
+    IMAGE_EXTENSIONS,
+    UploadError,
+    persist_or_discard,
+    read_validated_upload,
+    safe_file_response,
+)
 from app.services.vision import extract_summary
 
 scans_bp = Blueprint("scans", __name__)
@@ -36,14 +45,33 @@ def scan():
         current_app.logger.warning("Azure Image Analysis request failed: %s", exc)
         return jsonify({"error": "Azure Image Analysis request failed"}), 502
 
-    blob_name, blob_url = current_app.blob_storage.upload(image_bytes, file.filename, content_type)
+    try:
+        blob_name, blob_url = upload_original(current_app.blob_storage, image_bytes, file.filename, content_type)
+    except StorageUploadError as exc:
+        scans_processed.add(1, {"outcome": "storage_error"})
+        return jsonify({"error": str(exc)}), 502
+
     summary = extract_summary(raw_result)
 
-    scan_record = Scan(source_filename=file.filename[:255], content_type=content_type, size_bytes=len(image_bytes), 
-                       blob_name=blob_name, blob_url=blob_url, raw_result=raw_result, **summary)
+    def write() -> Scan:
+        scan_record = Scan(
+            source_filename=clamp_filename(file.filename, Scan.source_filename.type.length),
+            content_type=content_type[:Scan.content_type.type.length],
+            size_bytes=len(image_bytes),
+            blob_name=blob_name,
+            blob_url=blob_url,
+            raw_result=raw_result,
+            **summary,
+        )
+        db.session.add(scan_record)
+        return scan_record
 
-    db.session.add(scan_record)
-    db.session.commit()
+    try:
+        scan_record = persist_or_discard(current_app.blob_storage, blob_name, write)
+    except SQLAlchemyError:
+        scans_processed.add(1, {"outcome": "db_error"})
+        return jsonify({"error": "Could not save the scan"}), 500
+
     scans_processed.add(1, {"outcome": "success"})
 
     response = {"id": str(scan_record.id), "lines": (scan_record.ocr_text or "").splitlines()}

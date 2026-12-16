@@ -2,6 +2,7 @@ from datetime import datetime
 
 from azure.core.exceptions import HttpResponseError, ResourceNotFoundError
 from flask import Blueprint, current_app, jsonify, render_template, request
+from sqlalchemy.exc import SQLAlchemyError
 
 from app.extensions import db
 from app.metrics import labels_processed
@@ -9,6 +10,7 @@ from app.models import ProductLabel, SupplierOrder
 from app.services.labels import create_label_from_upload
 from app.services.products import resolve_product
 from app.services.reconciliation import match_label, reconciliation_summary
+from app.services.storage import StorageUploadError
 from app.services.uploads import (
     IMAGE_EXTENSIONS,
     UploadError,
@@ -27,7 +29,18 @@ PRODUCT_NAME_MAX_LENGTH = 500
 
 # Statuses a person set deliberately (v2's resolve_exception). A PATCH that
 # corrects a typo must not silently overturn them by re-running the matcher.
+# Reassignment lands on match_status "matched", which the matcher also sets,
+# so that case is remembered on ProductLabel.manually_resolved instead.
 HUMAN_RESOLVED_STATUSES = {"rejected", "accepted_expired"}
+
+
+def _should_rematch(label, rematch: bool) -> bool:
+    """False when a person has already resolved this label, unless they asked."""
+    if rematch:
+        return True
+    if label.manually_resolved:
+        return False
+    return label.match_status not in HUMAN_RESOLVED_STATUSES
 
 
 class PayloadError(ValueError):
@@ -84,6 +97,12 @@ def scan_label(order_id):
         labels_processed.add(1, {"outcome": "document_intelligence_error"})
         current_app.logger.warning("Azure Document Intelligence request failed: %s", exc)
         return jsonify({"error": "Azure Document Intelligence request failed"}), 502
+    except StorageUploadError as exc:
+        labels_processed.add(1, {"outcome": "storage_error"})
+        return jsonify({"error": str(exc)}), 502
+    except SQLAlchemyError:
+        labels_processed.add(1, {"outcome": "db_error"})
+        return jsonify({"error": "Could not save the label"}), 500
 
     response = label.to_dict()
 
@@ -151,9 +170,12 @@ def update_label(order_id, label_id):
         label.lot_number = lot_number
 
     # Re-run matching unless a person already resolved this label (rejected,
-    # or accepted as expired); send "rematch": true to override that.
-    if rematch or label.match_status not in HUMAN_RESOLVED_STATUSES:
+    # accepted as expired, or reassigned). "rematch": true overrides that and
+    # hands the label back to the matcher.
+    if _should_rematch(label, rematch):
         match_label(label)
+        if rematch:
+            label.manually_resolved = False
     db.session.commit()
 
     return jsonify(label.to_dict())
