@@ -15,4 +15,4 @@ dependencies:
       - lightgbm>=4.5,<5.0
       - psycopg[binary]>=3.1,<4.0
       - sqlalchemy>=2.0,<3.0
-      - pyarrow>=17.0,<18.0
+      - pyarrow>=19.0,<20.0  # see ml/requirements.txt
