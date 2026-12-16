@@ -136,11 +136,17 @@ jobs:
       - name: Install pip-audit
         run: pip install "pip-audit>=2.7,<3.0"
 
-      # Advisory, not blocking: a new CVE in a transitive dependency should
-      # not wedge an unrelated PR. Watch it and act deliberately.
+      # Blocking gate. Floors in the requirement files sit on the patched side
+      # of known advisories, so a new CVE fails the job. Suppress a finding
+      # only with a narrow --ignore-vuln and a comment that says why that
+      # one cannot be upgraded yet.
       - name: Audit dependencies
-        continue-on-error: true
-        run: pip-audit --requirement requirements.txt --requirement ml/requirements.txt
+        run: |
+          pip-audit \
+            --requirement requirements.txt \
+            --requirement requirements-dev.txt \
+            --requirement requirements-forecaster.txt \
+            --requirement ml/requirements.txt
 
   # Both Dockerfile targets get built and scanned. The forecaster carries a
   # much larger dependency surface than the web image, so scanning only one of

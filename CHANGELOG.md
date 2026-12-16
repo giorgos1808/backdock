@@ -107,6 +107,28 @@ Notable changes to this project. Format loosely follows
 
 ### Fixed
 
+- The forecaster's train/val/test split is chronological per product.
+  `data_prep.split` shuffled time-ordered rows (`sample(frac=1)`) after lag
+  and rolling features were built, so a training row could contain a later
+  order's quantity. Test MAPE was optimistic, and the "beats baseline" gate
+  could register a model that loses on future orders. Each product is now cut
+  earliest-to-latest (70/15/15, at least one row in each slice). Products
+  with fewer than three feature rows stay in train. Lag and rolling features
+  only look backward, so training rows do not see later quantities; holdout
+  rows still use the preceding orders as lags, which is the history scoring
+  has at that date. On the FreshRetailNet proxy (3 stores, weekly, 3,200
+  feature rows) the shuffled gate passed 10 of 10 seeds (model 24.99% vs
+  baseline 26.10%). The chronological holdout does not: model 23.69% vs
+  baseline 23.55%.
+
+- `pip-audit` in `ci-app` is a blocking gate and audits `requirements.txt`,
+  `requirements-dev.txt`, `requirements-forecaster.txt`, and
+  `ml/requirements.txt`. pytest is pinned to >=9.0.3 (CVE-2025-71176),
+  pyarrow to >=23.0.1 (CVE-2026-25087), and mlflow to >=3.18 (the 2.22 line
+  is covered by advisories fixed in 3.x, through CVE-2026-53995). mlflow 3.18
+  refuses the default `./mlruns` store; `train.py` and `evaluate.py` opt back
+  in so a run without a workspace tracking URI still logs.
+
 - The forecasting model now beats its own registration gate. Two defects in
   `ml/components/train/train.py` meant it did not: LightGBM trained on squared
   error while `evaluate.py` judges on MAPE, and the validation split was passed
@@ -115,6 +137,8 @@ Notable changes to this project. Format loosely follows
   With `objective="mape"`, early stopping, and `min_child_samples` back to
   LightGBM's default of 20, test MAPE went from 26.15% to 23.46% and the model
   beat the rolling-average baseline on 9 of 10 random splits instead of 1.
+  That measurement shuffled the rows; the split above replaces it, and those
+  percentages are not what the gate reports.
 
 - `_guess_product_name()` no longer takes the first OCR'd line. Against 25 real
   packaging photos that was obviously wrong 32% of the time — the expiry line,
