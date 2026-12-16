@@ -1,0 +1,81 @@
+name: Terraform apply
+
+# Manual only. Infrastructure changes are reviewed as a plan on the pull
+# request (ci-terraform.yml) and then applied deliberately — never as an
+# automatic consequence of a merge, because an apply here can destroy and
+# recreate stateful resources.
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Environment to apply
+        required: true
+        default: dev
+        type: choice
+        options: [dev, prod]
+      auto_approve:
+        description: Apply without a second look at the plan
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: terraform-${{ inputs.environment }}
+  cancel-in-progress: false
+
+env:
+  TF_VERSION: "1.9.8"
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    # The GitHub Environment gate is what makes this safe: put required
+    # reviewers on `prod` so a dispatch pauses for approval here.
+    environment: ${{ inputs.environment }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+
+      - name: Init
+        run: terraform -chdir=terraform init -backend-config=backend-configs/${{ inputs.environment }}.hcl
+
+      - name: Plan
+        run: |
+          terraform -chdir=terraform plan \
+            -var-file=environments/${{ inputs.environment }}.tfvars \
+            -input=false -out=tfplan
+
+      - name: Plan summary
+        run: |
+          {
+            echo "### Terraform plan — ${{ inputs.environment }}"
+            echo ""
+            echo '```'
+            terraform -chdir=terraform show -no-color tfplan | tail -c 50000
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # Applies the saved plan, not a fresh one — so what gets applied is
+      # exactly what was shown above, with no chance of drift in between.
+      - name: Apply
+        if: inputs.auto_approve
+        run: terraform -chdir=terraform apply -input=false tfplan
+
+      - name: Apply skipped
+        if: ${{ !inputs.auto_approve }}
+        run: |
+          echo "::notice::Plan only. Review the summary, then re-run with auto_approve enabled to apply."

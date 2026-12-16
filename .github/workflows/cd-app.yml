@@ -1,0 +1,184 @@
+name: CD (app)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - app/**
+      - migrations/**
+      - scripts/**
+      - wsgi.py
+      - requirements.txt
+      - requirements-forecaster.txt
+      - Dockerfile
+      - .dockerignore
+      - .github/workflows/cd-app.yml
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Environment to deploy
+        required: true
+        default: dev
+        type: choice
+        options: [dev, prod]
+
+permissions:
+  id-token: write # required for OIDC login (azure/login)
+  contents: read
+  packages: write # required to push to GHCR
+
+# Two deploys to the same environment must never interleave — the second
+# `containerapp update` would race the first one's revision rollout.
+# cancel-in-progress is false on purpose: a half-finished deploy should be
+# allowed to finish rather than be abandoned mid-rollout.
+concurrency:
+  group: cd-app-${{ inputs.environment || 'dev' }}
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    # Must match a GitHub Environment of this name, and the `subject` on the
+    # matching azurerm_federated_identity_credential.cicd_github in Terraform.
+    # Configure `prod` with required reviewers — that approval gate is the
+    # only thing standing between a manual dispatch and production.
+    environment: ${{ inputs.environment || 'dev' }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # Built and pushed from this runner's own docker daemon straight to
+      # GHCR — no remote-build service involved, unlike ACR Tasks.
+      #
+      # Tagged by commit SHA only. `:latest` is deliberately not pushed: a
+      # mutable tag makes it impossible to say afterwards what a given
+      # revision actually contained, and nothing here deploys by tag name.
+      #
+      # Two images, one Dockerfile: `web` serves traffic and runs migrations,
+      # `forecaster` runs the batch job. Same SHA tag on both so a given commit
+      # is one deployable set rather than two independently versioned things.
+      - name: Build and push web image
+        run: |
+          docker build --target web -t "ghcr.io/${{ github.repository_owner }}/backdock-web:${{ github.sha }}" .
+          docker push "ghcr.io/${{ github.repository_owner }}/backdock-web:${{ github.sha }}"
+
+      # Built even when the forecaster job isn't enabled (enable_forecast_job),
+      # so the image is there the moment it is — and so a change that breaks
+      # only the forecaster's dependency set fails here, rather than silently,
+      # weeks later, on its first scheduled run.
+      - name: Build and push forecaster image
+        run: |
+          docker build --target forecaster -t "ghcr.io/${{ github.repository_owner }}/backdock-forecaster:${{ github.sha }}" .
+          docker push "ghcr.io/${{ github.repository_owner }}/backdock-forecaster:${{ github.sha }}"
+
+      # Migrations run before the new revision goes live, as their own step, so
+      # that a bad migration fails the deploy while the previous revision keeps
+      # serving. They can't run on this runner — Postgres is VNet-injected with
+      # no public endpoint — so they run as a Container Apps Job inside the same
+      # environment, on the image just built. See terraform/modules/container_app.
+      - name: Apply database migrations
+        run: |
+          set -euo pipefail
+
+          job="${{ vars.MIGRATION_JOB_NAME }}"
+          rg="${{ vars.RESOURCE_GROUP_NAME }}"
+          image="ghcr.io/${{ github.repository_owner }}/backdock-web:${{ github.sha }}"
+
+          # Point the job at this build, then run it. Terraform ignores drift
+          # on the job's image for exactly this reason.
+          az containerapp job update --name "$job" --resource-group "$rg" --image "$image" --output none
+
+          execution=$(az containerapp job start \
+            --name "$job" --resource-group "$rg" \
+            --query name -o tsv)
+          echo "Started execution: $execution"
+
+          # `job start` returns as soon as the execution is queued, so poll.
+          # 60 x 15s caps this at 15 minutes, comfortably inside the job's own
+          # replica_timeout_in_seconds (1800).
+          for _ in $(seq 1 60); do
+            status=$(az containerapp job execution show \
+              --name "$job" --resource-group "$rg" --job-execution-name "$execution" \
+              --query properties.status -o tsv 2>/dev/null || echo Unknown)
+            echo "status: $status"
+
+            case "$status" in
+              Succeeded)
+                echo "Migrations applied."
+                exit 0
+                ;;
+              Failed|Degraded|Stopped)
+                echo "::error::Migration job $execution finished as '$status'. The previous revision is untouched and still serving."
+                # Best effort — the logs subcommand varies across az CLI
+                # versions, so never let it fail the step and mask the real
+                # error above. Log Analytics has the full output regardless.
+                az containerapp job logs show \
+                  --name "$job" --resource-group "$rg" \
+                  --container migrate --job-execution-name "$execution" 2>/dev/null || true
+                exit 1
+                ;;
+            esac
+            sleep 15
+          done
+
+          echo "::error::Migration job $execution did not finish within 15 minutes. Not deploying."
+          exit 1
+
+      - name: Deploy new revision
+        run: |
+          az containerapp update \
+            --name "${{ vars.CONTAINER_APP_NAME }}" \
+            --resource-group "${{ vars.RESOURCE_GROUP_NAME }}" \
+            --image "ghcr.io/${{ github.repository_owner }}/backdock-web:${{ github.sha }}"
+
+      - name: Smoke test
+        run: |
+          fqdn=$(az containerapp show \
+            --name "${{ vars.CONTAINER_APP_NAME }}" \
+            --resource-group "${{ vars.RESOURCE_GROUP_NAME }}" \
+            --query properties.configuration.ingress.fqdn -o tsv)
+
+          echo "Probing https://$fqdn/ ..."
+
+          # The app has no /healthz yet, so this probes the homepage — which
+          # does hit the database, so it is a genuine readiness signal, just a
+          # heavier one than it should be. Point this at /healthz once that
+          # route exists (docs/runbook.md#known-gaps).
+          for attempt in $(seq 1 10); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 "https://$fqdn/" || echo 000)
+            echo "attempt $attempt: HTTP $code"
+            if [ "$code" = "200" ]; then
+              echo "New revision is serving."
+              exit 0
+            fi
+            sleep 15
+          done
+
+          echo "::error::New revision did not become healthy. The previous revision may still be"
+          echo "::error::serving; list revisions and roll back per docs/runbook.md."
+          exit 1
+
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "### Deploy — ${{ inputs.environment || 'dev' }}"
+            echo ""
+            echo "| | |"
+            echo "| --- | --- |"
+            echo "| Images | \`backdock-web\`, \`backdock-forecaster\` @ \`${{ github.sha }}\` |"
+            echo "| Commit | ${{ github.sha }} |"
+            echo "| Result | ${{ job.status }} |"
+          } >> "$GITHUB_STEP_SUMMARY"

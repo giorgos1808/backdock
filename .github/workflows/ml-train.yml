@@ -1,0 +1,71 @@
+name: ML training
+
+# Submits the Azure ML pipeline that retrains the quantity forecaster. The
+# pipeline registers a new model version only if it beats the rolling-average
+# baseline on held-out data, so running this speculatively is safe — a worse
+# model is evaluated and discarded, not deployed.
+#
+# There is no deployed inference endpoint: scripts/run_forecasts.py picks up
+# whatever is currently registered on its next run. See docs/ml-pipeline.md.
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Environment whose ML workspace to train in
+        required: true
+        default: dev
+        type: choice
+        options: [dev, prod]
+  # Monthly retrain. Commented out until there is enough order history for a
+  # retrain to be meaningful — before that it just burns compute confirming
+  # the baseline still wins.
+  # schedule:
+  #   - cron: "0 3 1 * *"
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: ml-train-${{ inputs.environment || 'dev' }}
+  cancel-in-progress: false
+
+jobs:
+  train:
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment || 'dev' }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: ml/requirements.txt
+
+      - name: Install dependencies
+        run: pip install -r ml/requirements.txt
+
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      # These come from `terraform output`; see terraform/README.md for the
+      # full list of environment variables and where each one comes from.
+      # ML_WORKSPACE_NAME, KEY_VAULT_URL and ML_TRAINING_IDENTITY_CLIENT_ID
+      # are specific to this workflow and only exist when enable_ml is true.
+      - name: Submit training pipeline
+        run: |
+          python ml/pipelines/train_forecaster.py \
+            --subscription-id "${{ vars.AZURE_SUBSCRIPTION_ID }}" \
+            --resource-group "${{ vars.RESOURCE_GROUP_NAME }}" \
+            --workspace-name "${{ vars.ML_WORKSPACE_NAME }}" \
+            --key-vault-url "${{ vars.KEY_VAULT_URL }}" \
+            --training-identity-client-id "${{ vars.ML_TRAINING_IDENTITY_CLIENT_ID }}"
+
+          # train_forecaster.py submits the job and returns; it does not block
+          # on it. Follow the run in Azure ML Studio (scripts/open-ml-studio.ps1
+          # opens it) — a green job here means "submitted", not "trained".

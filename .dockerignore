@@ -1,0 +1,39 @@
+# Keep the build context to just what the app image needs. Everything below
+# is either irrelevant at runtime or would bust the layer cache on changes
+# that don't affect the image at all (infra, docs, CI).
+
+# Secrets — must never end up in an image layer.
+.env
+.env.*
+!.env.example
+
+# Virtualenvs / caches
+venv/
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage*
+htmlcov/
+
+# VCS
+.git/
+.gitignore
+.github/
+
+# Not part of the runtime image
+terraform/
+ml/
+observability/
+deploy/
+docs/
+tests/
+.claude/
+README.md
+CHANGELOG.md
+CONTRIBUTING.md
+SECURITY.md
+pyproject.toml
+requirements-dev.txt

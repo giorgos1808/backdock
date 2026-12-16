@@ -1,0 +1,20 @@
+.terraform/
+*.tfstate
+*.tfstate.*
+crash.log
+crash.*.log
+*.tfvars.json
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+modules/observability/.rendered/
+
+# Secrets picked up automatically by Terraform (loaded before any -var-file,
+# so real credentials never need to go in the committed environments/*.tfvars
+# files). Never commit this — e.g. ghcr_token.
+*.auto.tfvars
+
+# Saved plan files. A .tfplan is a zip that embeds the full tfstate — the
+# *.tfstate rules above don't match it, so it needs its own line.
+*.tfplan

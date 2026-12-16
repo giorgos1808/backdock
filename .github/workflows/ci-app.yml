@@ -1,0 +1,187 @@
+name: CI (app)
+
+# NOTE: the two path lists below are duplicated on purpose — GitHub Actions
+# does not support YAML anchors, so they have to be kept in sync by hand.
+on:
+  pull_request:
+    paths:
+      - app/**
+      - migrations/**
+      - scripts/**
+      - tests/**
+      - wsgi.py
+      - requirements.txt
+      - requirements-dev.txt
+      - requirements-forecaster.txt
+      - pyproject.toml
+      - Dockerfile
+      - .dockerignore
+      - .github/workflows/ci-app.yml
+  push:
+    branches: [main]
+    paths:
+      - app/**
+      - migrations/**
+      - scripts/**
+      - tests/**
+      - wsgi.py
+      - requirements.txt
+      - requirements-dev.txt
+      - requirements-forecaster.txt
+      - pyproject.toml
+      - Dockerfile
+      - .dockerignore
+      - .github/workflows/ci-app.yml
+
+permissions:
+  contents: read
+
+# A superseded PR run tells you nothing useful; cancel it. Runs on main are
+# not cancelled — each one is the gate for a specific commit.
+concurrency:
+  group: ci-app-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  PYTHON_VERSION: "3.12"
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: requirements-dev.txt
+
+      - name: Install ruff
+        run: pip install "ruff>=0.7,<1.0"
+
+      - run: ruff check --output-format=github .
+
+      # Deliberately not a gate: `ruff format` would reformat files that have
+      # never been formatted, which is its own PR, not a side effect of this
+      # one. Reported so the drift stays visible.
+      - name: Formatting drift (informational)
+        continue-on-error: true
+        run: ruff format --check --diff .
+
+  test:
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: crm
+          POSTGRES_PASSWORD: crm
+          POSTGRES_DB: image_scanner
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U crm -d image_scanner"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      FLASK_APP: wsgi.py
+      DATABASE_URL: postgresql+psycopg://crm:crm@localhost:5432/image_scanner
+      # Placeholders, not secrets. Every Azure client in this app defers
+      # network I/O past its constructor, so the app can be built and its
+      # routes exercised without real credentials — these only need to be
+      # well-formed enough for the SDK constructors to accept them.
+      AZURE_VISION_ENDPOINT: https://placeholder.cognitiveservices.azure.com/
+      AZURE_VISION_KEY: placeholder-key
+      AZURE_DOCUMENT_INTELLIGENCE_ENDPOINT: https://placeholder.cognitiveservices.azure.com/
+      AZURE_DOCUMENT_INTELLIGENCE_KEY: placeholder-key
+      AZURE_STORAGE_CONNECTION_STRING: DefaultEndpointsProtocol=https;AccountName=placeholder;AccountKey=cGxhY2Vob2xkZXI=;EndpointSuffix=core.windows.net
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: requirements-dev.txt
+
+      - name: Install dependencies
+        run: pip install -r requirements-dev.txt
+
+      - name: Unit tests
+        run: pytest tests/unit -m "not integration" --cov --cov-report=term-missing
+
+      # Applying migrations is itself the first integration check: it proves
+      # the Alembic chain is linear and applies cleanly to an empty database,
+      # which is exactly what production does on a fresh deploy.
+      - name: Apply migrations
+        run: flask db upgrade
+
+      - name: Integration tests
+        run: pytest tests/integration -m integration
+
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Install pip-audit
+        run: pip install "pip-audit>=2.7,<3.0"
+
+      # Advisory, not blocking: a new CVE in a transitive dependency should
+      # not wedge an unrelated PR. Watch it and act deliberately.
+      - name: Audit dependencies
+        continue-on-error: true
+        run: pip-audit --requirement requirements.txt --requirement ml/requirements.txt
+
+  # Both Dockerfile targets get built and scanned. The forecaster carries a
+  # much larger dependency surface than the web image, so scanning only one of
+  # them would miss most of it.
+  image:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [web, forecaster]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      # Build only — pushing is cd-app.yml's job, and only from main. This
+      # catches a broken Dockerfile at review time instead of at deploy time.
+      - name: Build ${{ matrix.target }} image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: ${{ matrix.target }}
+          push: false
+          load: true
+          tags: backdock-${{ matrix.target }}:ci
+          cache-from: type=gha,scope=${{ matrix.target }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.target }}
+
+      - name: Scan ${{ matrix.target }} image
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: backdock-${{ matrix.target }}:ci
+          format: table
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          # Start advisory. Flip to '1' once the existing findings have been
+          # triaged, so this becomes a real gate rather than noise people
+          # learn to skip.
+          exit-code: "0"
+
+      - name: Report image size
+        run: |
+          size=$(docker image inspect backdock-${{ matrix.target }}:ci --format '{{.Size}}')
+          echo "| ${{ matrix.target }} | $(( size / 1024 / 1024 )) MB |" >> "$GITHUB_STEP_SUMMARY"

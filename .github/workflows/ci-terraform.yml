@@ -1,0 +1,130 @@
+name: CI (terraform)
+
+on:
+  pull_request:
+    paths:
+      - terraform/**
+      - .github/workflows/ci-terraform.yml
+  push:
+    branches: [main]
+    paths:
+      - terraform/**
+      - .github/workflows/ci-terraform.yml
+
+permissions:
+  contents: read
+  id-token: write        # OIDC login for the `plan` job
+  pull-requests: write   # posting the plan as a PR comment
+
+concurrency:
+  group: ci-terraform-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  TF_VERSION: "1.9.8"
+
+jobs:
+  # Everything that needs no Azure credentials, so it also runs on PRs from
+  # forks (which get no OIDC token).
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+
+      - name: Format check
+        run: terraform -chdir=terraform fmt -check -recursive
+
+      # -backend=false: validation doesn't need the remote state, and
+      # requiring it here would mean credentials for a syntax check.
+      - name: Init (no backend)
+        run: terraform -chdir=terraform init -backend=false
+
+      - name: Validate
+        run: terraform -chdir=terraform validate
+
+      - uses: terraform-linters/setup-tflint@v4
+        with:
+          tflint_version: v0.53.0
+
+      - name: tflint
+        run: |
+          tflint --chdir=terraform --init
+          tflint --chdir=terraform --recursive
+
+  security:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # Advisory to begin with. Checkov flags a lot on a first run; triage the
+      # findings, add `#checkov:skip=` comments with reasons for the ones that
+      # are deliberate (this stack makes several considered tradeoffs), then
+      # set soft_fail to false to make it a real gate.
+      - name: Checkov
+        uses: bridgecrewio/checkov-action@v12
+        with:
+          directory: terraform
+          framework: terraform
+          soft_fail: true
+          output_format: cli
+
+  # A plan needs real credentials and real state, so it only runs for branches
+  # in this repository, never for forks.
+  plan:
+    if: github.event.pull_request.head.repo.full_name == github.repository || github.event_name == 'push'
+    runs-on: ubuntu-latest
+    environment: dev
+    strategy:
+      matrix:
+        env: [dev]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+
+      - name: Init
+        run: terraform -chdir=terraform init -backend-config=backend-configs/${{ matrix.env }}.hcl
+
+      - name: Plan
+        id: plan
+        # -no-color so the output is readable in the PR comment; -detailed-exitcode
+        # would fail the job on any drift, which isn't what we want here —
+        # a plan with changes is the normal case on a PR.
+        run: |
+          terraform -chdir=terraform plan \
+            -var-file=environments/${{ matrix.env }}.tfvars \
+            -no-color -input=false -out=tfplan | tee plan.txt
+
+      - name: Post plan to the pull request
+        if: github.event_name == 'pull_request'
+        uses: actions/github-script@v7
+        env:
+          TF_ENV: ${{ matrix.env }}
+        with:
+          script: |
+            const fs = require('fs');
+            let plan = fs.readFileSync('plan.txt', 'utf8');
+            // A PR comment caps out at 65536 characters; keep the tail, which
+            // is where the summary line lives.
+            const LIMIT = 60000;
+            if (plan.length > LIMIT) {
+              plan = '...(truncated; see the workflow logs for the full plan)...\n' + plan.slice(-LIMIT);
+            }
+            await github.rest.issues.createComment({
+              issue_number: context.issue.number,
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              body: `### Terraform plan — \`${process.env.TF_ENV}\`\n\n<details><summary>Show plan</summary>\n\n\`\`\`terraform\n${plan}\n\`\`\`\n\n</details>`,
+            });
