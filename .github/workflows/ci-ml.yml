@@ -33,7 +33,7 @@ jobs:
       - name: Install dependencies
         run: |
           pip install -r ml/requirements.txt
-          pip install "pytest>=8.3,<9.0" "ruff>=0.7,<1.0"
+          pip install "pytest>=9.0.3,<10.0" "ruff>=0.7,<1.0"
 
       - name: Lint
         run: ruff check --output-format=github ml/

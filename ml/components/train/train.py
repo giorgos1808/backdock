@@ -28,6 +28,12 @@ def train_model(train_df, val_df):
         previous settings                             26.15%   beat baseline 1/10
         these settings                                23.46%   beat baseline 9/10
 
+    Those splits shuffled time-ordered rows. Lag features then let a training
+    row contain a later order's quantity, so the MAPE above is optimistic and
+    is not what the registration gate reports. data_prep.split now cuts each
+    product earliest-to-latest. The table stays because it is why these three
+    settings changed.
+
     objective="mape" is the big one. evaluate.py judges the model on MAPE, but
     LightGBM defaults to squared error, so training optimised something the
     gate never measured. Quantities here span roughly 0.7 to 60, and L2 chases
@@ -71,6 +77,10 @@ def main() -> None:
     train_df = load(args.train_data, "train.parquet")
     val_df = load(args.val_data, "val.parquet")
 
+    # mlflow 3.18 refuses the default ./mlruns store unless this is set. Azure ML
+    # points MLFLOW_TRACKING_URI at the workspace, which is not a file store, so
+    # this only keeps the local fallback these components already logged to.
+    os.environ.setdefault("MLFLOW_ALLOW_FILE_STORE", "true")
     with mlflow.start_run():
         model = train_model(train_df, val_df)
         mlflow.log_params(model.get_params())
