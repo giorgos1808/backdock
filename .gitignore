@@ -61,3 +61,8 @@ outputs/
 # Sample/demo data pulled from public datasets. Derived third-party content,
 # regenerable via the loader scripts — kept out of the repo deliberately.
 sample_data/
+
+# Published design-canvas bundle: embeds third-party editor code alongside
+# the designs. The .dc.html sources and canvas.json are the real content.
+design/backdock-reimagined.html
+design/backdock-reimagined.html

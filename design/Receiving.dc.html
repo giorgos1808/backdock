@@ -1,0 +1,144 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; }
+    body { margin: 0; font-family: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif; }
+    a { color: #2f5d7c; text-decoration: none; }
+    a:hover { color: #1f4358; }
+  </style>
+</helmet>
+
+<div style="width: 390px; height: 844px; background: #f4f2ee; color: #1b1d1f; border-radius: 26px; overflow: hidden; display: flex; flex-direction: column; box-sizing: border-box;">
+
+  <!-- top bar -->
+  <div style="display: flex; align-items: center; justify-content: space-between; padding: 26px 20px 12px;">
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#1b1d1f" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"></path></svg>
+    <span style="font-size: 13px; font-weight: 600;">Receiving · Order 4471</span>
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none"><circle cx="5" cy="12" r="1.5" fill="#1b1d1f"></circle><circle cx="12" cy="12" r="1.5" fill="#1b1d1f"></circle><circle cx="19" cy="12" r="1.5" fill="#1b1d1f"></circle></svg>
+  </div>
+
+  <!-- progress header -->
+  <div style="padding: 4px 20px 16px; display: flex; flex-direction: column; gap: 11px;">
+    <div style="font-family: 'Space Grotesk', sans-serif; font-size: 23px; font-weight: 600; letter-spacing: -0.02em;">ΑΒ Βασιλόπουλος</div>
+    <div style="display: flex; align-items: baseline; justify-content: space-between; gap: 10px;">
+      <div style="display: flex; align-items: baseline; gap: 8px;">
+        <span style="font-family: 'Space Grotesk', sans-serif; font-size: 40px; font-weight: 600; letter-spacing: -0.03em; line-height: 1;">7</span>
+        <span style="font-family: 'Space Grotesk', sans-serif; font-size: 20px; font-weight: 500; color: #9b9fa4;">/ 12</span>
+        <span style="font-size: 13px; color: #6b6f74; padding-left: 4px;">received</span>
+      </div>
+      <span style="font-size: 12px; color: #83878c;">started 14:05</span>
+    </div>
+    <div style="height: 8px; border-radius: 4px; background: #ebe8e2; display: flex; gap: 2px; overflow: hidden;">
+      <div style="flex-grow: 7; background: #2f7a52;"></div>
+      <div style="flex-grow: 1; background: #b0332e;"></div>
+      <div style="flex-grow: 4; background: #ebe8e2;"></div>
+    </div>
+    <div style="display: flex; gap: 16px;">
+      <div style="display: flex; align-items: center; gap: 6px;">
+        <div style="width: 8px; height: 8px; border-radius: 2px; background: #2f7a52;"></div>
+        <span style="font-size: 12px; color: #6b6f74;">7 matched</span>
+      </div>
+      <div style="display: flex; align-items: center; gap: 6px;">
+        <div style="width: 8px; height: 8px; border-radius: 2px; background: #b0332e;"></div>
+        <span style="font-size: 12px; color: #6b6f74;">1 expired</span>
+      </div>
+      <div style="display: flex; align-items: center; gap: 6px;">
+        <div style="width: 8px; height: 8px; border-radius: 2px; background: #d7d3cb;"></div>
+        <span style="font-size: 12px; color: #6b6f74;">4 waiting</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- list -->
+  <div style="flex-grow: 1; background: #ffffff; border-top: 1px solid #e0ddd6; display: flex; flex-direction: column; overflow: hidden;">
+
+    <!-- just scanned -->
+    <div style="display: flex; align-items: center; gap: 11px; padding: 12px 20px; background: #eef4f8; border-bottom: 1px solid #dbe7ef;">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#2f5d7c" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12.6l5 5L20 6.6"></path></svg>
+      <div style="display: flex; flex-direction: column; gap: 1px; flex-grow: 1;">
+        <span style="font-size: 13px; font-weight: 600; color: #1f4358;">Barilla Penne Rigate 500g → line 2</span>
+        <span style="font-size: 12px; color: #4a7391;">match 91 · lot B0917 · just now</span>
+      </div>
+      <span style="font-size: 12px; font-weight: 600; color: #2f5d7c;">Undo</span>
+    </div>
+
+    <div style="display: flex; align-items: center; gap: 12px; padding: 13px 20px; border-bottom: 1px solid #f0ede7; min-height: 60px;">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#2f7a52" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><path d="M8.5 12.2l2.4 2.4 4.6-4.9"></path></svg>
+      <div style="display: flex; flex-direction: column; gap: 2px; flex-grow: 1;">
+        <span style="font-size: 15px; font-weight: 500;">Μινέρβα Ελαιόλαδο 1L</span>
+        <span style="font-size: 12px; color: #83878c;">6 τεμ · lot L2249 · match 96</span>
+      </div>
+    </div>
+
+    <div style="display: flex; align-items: center; gap: 12px; padding: 13px 20px; border-bottom: 1px solid #f0ede7; min-height: 60px;">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#2f7a52" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><path d="M8.5 12.2l2.4 2.4 4.6-4.9"></path></svg>
+      <div style="display: flex; flex-direction: column; gap: 2px; flex-grow: 1;">
+        <span style="font-size: 15px; font-weight: 500;">Barilla Penne Rigate 500g</span>
+        <span style="font-size: 12px; color: #83878c;">12 τεμ · lot B0917 · match 91</span>
+      </div>
+    </div>
+
+    <div style="display: flex; align-items: center; gap: 12px; padding: 13px 20px; border-bottom: 1px solid #f0ede7; background: #fdf5f4; min-height: 60px;">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#b0332e" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><path d="M12 7.6v5"></path><path d="M12 16.2v.1"></path></svg>
+      <div style="display: flex; flex-direction: column; gap: 2px; flex-grow: 1;">
+        <span style="font-size: 15px; font-weight: 500;">ΦΑΓΕ Total 2% 1kg</span>
+        <span style="font-size: 12px; color: #b0332e; font-weight: 500;">Expired 3 days ago · 09 Sep</span>
+      </div>
+      <span style="font-size: 12px; font-weight: 600; color: #b0332e; border: 1px solid #e8cdcb; border-radius: 999px; padding: 6px 11px;">Resolve</span>
+    </div>
+
+    <div style="display: flex; align-items: center; gap: 12px; padding: 13px 20px; border-bottom: 1px solid #f0ede7; min-height: 60px;">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#c9ccd1" stroke-width="2.2"><circle cx="12" cy="12" r="9" stroke-dasharray="3 3.4"></circle></svg>
+      <div style="display: flex; flex-direction: column; gap: 2px; flex-grow: 1;">
+        <span style="font-size: 15px; font-weight: 500; color: #6b6f74;">Λουξ Λεμονάδα 330ml</span>
+        <span style="font-size: 12px; color: #a3a7ac;">24 τεμ · not scanned</span>
+      </div>
+    </div>
+
+    <div style="display: flex; align-items: center; gap: 12px; padding: 13px 20px; border-bottom: 1px solid #f0ede7; min-height: 60px;">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#c9ccd1" stroke-width="2.2"><circle cx="12" cy="12" r="9" stroke-dasharray="3 3.4"></circle></svg>
+      <div style="display: flex; flex-direction: column; gap: 2px; flex-grow: 1;">
+        <span style="font-size: 15px; font-weight: 500; color: #6b6f74;">Ήλιος Ζάχαρη Κρυσταλλική 1kg</span>
+        <span style="font-size: 12px; color: #a3a7ac;">10 τεμ · not scanned</span>
+      </div>
+    </div>
+
+    <div style="display: flex; align-items: center; justify-content: center; gap: 6px; padding: 13px 20px; border-bottom: 1px solid #f0ede7;">
+      <span style="font-size: 13px; font-weight: 600; color: #2f5d7c;">5 more matched · 2 more waiting</span>
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#2f5d7c" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"></path></svg>
+    </div>
+
+    <div style="padding: 15px 20px 7px; font-size: 11px; font-weight: 600; letter-spacing: 0.1em; color: #a8620f;">ARRIVED, NOT ON ORDER · 1</div>
+
+    <div style="display: flex; align-items: center; gap: 12px; padding: 13px 20px; border-top: 1px solid #f0ede7; background: #fdf8f1; min-height: 60px;">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#a8620f" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.8l9 15.4H3z"></path><path d="M12 10v3.4"></path><path d="M12 16.4v.1"></path></svg>
+      <div style="display: flex; flex-direction: column; gap: 2px; flex-grow: 1;">
+        <span style="font-size: 15px; font-weight: 500;">Ίδμων Χυμός Πορτοκάλι 1L</span>
+        <span style="font-size: 12px; color: #a8620f;">No line matched · best score 62</span>
+      </div>
+      <span style="font-size: 12px; font-weight: 600; color: #a8620f; border: 1px solid #ecd9bf; border-radius: 999px; padding: 6px 11px;">Assign</span>
+    </div>
+  </div>
+
+  <!-- action bar -->
+  <div style="padding: 14px 20px 24px; background: #ffffff; border-top: 1px solid #e0ddd6; display: flex; align-items: center; gap: 12px;">
+    <div style="flex-grow: 1; height: 56px; border-radius: 28px; background: #2f5d7c; color: #ffffff; display: flex; align-items: center; justify-content: center; gap: 10px;">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9V7a2 2 0 0 1 2-2h2"></path><path d="M17 5h2a2 2 0 0 1 2 2v2"></path><path d="M21 15v2a2 2 0 0 1-2 2h-2"></path><path d="M7 19H5a2 2 0 0 1-2-2v-2"></path><circle cx="12" cy="12" r="3.2"></circle></svg>
+      <span style="font-size: 16px; font-weight: 600; font-family: 'Space Grotesk', sans-serif;">Scan next label</span>
+    </div>
+    <div style="width: 56px; height: 56px; border-radius: 28px; border: 1px solid #e0ddd6; display: flex; align-items: center; justify-content: center;">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#6b6f74" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12.6l5 5L20 6.6"></path></svg>
+    </div>
+  </div>
+</div>
+</x-dc>
+</body>
+</html>

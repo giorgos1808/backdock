@@ -1,0 +1,190 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; }
+    body { margin: 0; font-family: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif; }
+    a { color: #7fb0d1; text-decoration: none; }
+    a:hover { color: #a8cbe3; }
+  </style>
+</helmet>
+
+<div style="width: 900px; height: 980px; background: #1a1918; color: #f0ede7; padding: 32px; display: flex; flex-direction: column; gap: 22px;">
+
+  <div style="display: flex; align-items: flex-end; justify-content: space-between; gap: 20px; border-bottom: 1px solid #35332f; padding-bottom: 18px;">
+    <div style="display: flex; flex-direction: column; gap: 5px;">
+      <span style="font-family: 'Space Grotesk', sans-serif; font-size: 24px; font-weight: 600; letter-spacing: -0.02em;">Backdock · dark</span>
+      <span style="font-size: 13px; color: #aaa59d;">Every token has one dark counterpart. Nothing else about the layout changes.</span>
+    </div>
+    <span style="font-size: 12px; color: #77736d;">top swatch light · bottom swatch dark</span>
+  </div>
+
+  <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 30px; flex-grow: 1;">
+
+    <!-- LEFT: token pairs -->
+    <div style="display: flex; flex-direction: column; gap: 20px;">
+
+      <div style="display: flex; flex-direction: column; gap: 10px;">
+        <span style="font-size: 11px; font-weight: 600; letter-spacing: 0.1em; color: #96918a;">SURFACES</span>
+        <div style="display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px;">
+          <div style="display: flex; flex-direction: column; gap: 4px;"><div style="height: 20px; border-radius: 4px 4px 0 0; background: #f4f2ee;"></div><div style="height: 24px; border-radius: 0 0 4px 4px; background: #1a1918; border: 1px solid #35332f; margin-top: -4px;"></div><span style="font-size: 9.5px; color: #aaa59d;">#1a1918</span><span style="font-size: 9px; color: #77736d;">ground</span></div>
+          <div style="display: flex; flex-direction: column; gap: 4px;"><div style="height: 20px; border-radius: 4px 4px 0 0; background: #ffffff;"></div><div style="height: 24px; border-radius: 0 0 4px 4px; background: #232220; border: 1px solid #35332f; margin-top: -4px;"></div><span style="font-size: 9.5px; color: #aaa59d;">#232220</span><span style="font-size: 9px; color: #77736d;">surface</span></div>
+          <div style="display: flex; flex-direction: column; gap: 4px;"><div style="height: 20px; border-radius: 4px 4px 0 0; background: #ebe8e2;"></div><div style="height: 24px; border-radius: 0 0 4px 4px; background: #302e2b; margin-top: -4px;"></div><span style="font-size: 9.5px; color: #aaa59d;">#302e2b</span><span style="font-size: 9px; color: #77736d;">sunk</span></div>
+          <div style="display: flex; flex-direction: column; gap: 4px;"><div style="height: 20px; border-radius: 4px 4px 0 0; background: #e0ddd6;"></div><div style="height: 24px; border-radius: 0 0 4px 4px; background: #35332f; margin-top: -4px;"></div><span style="font-size: 9.5px; color: #aaa59d;">#35332f</span><span style="font-size: 9px; color: #77736d;">line</span></div>
+          <div style="display: flex; flex-direction: column; gap: 4px;"><div style="height: 20px; border-radius: 4px 4px 0 0; background: #f0ede7;"></div><div style="height: 24px; border-radius: 0 0 4px 4px; background: #2c2a28; margin-top: -4px;"></div><span style="font-size: 9.5px; color: #aaa59d;">#2c2a28</span><span style="font-size: 9px; color: #77736d;">line soft</span></div>
+        </div>
+      </div>
+
+      <div style="display: flex; flex-direction: column; gap: 10px;">
+        <span style="font-size: 11px; font-weight: 600; letter-spacing: 0.1em; color: #96918a;">INK</span>
+        <div style="display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px;">
+          <div style="display: flex; flex-direction: column; gap: 4px;"><div style="height: 20px; border-radius: 4px 4px 0 0; background: #1b1d1f;"></div><div style="height: 24px; border-radius: 0 0 4px 4px; background: #f0ede7; margin-top: -4px;"></div><span style="font-size: 9.5px; color: #aaa59d;">#f0ede7</span><span style="font-size: 9px; color: #77736d;">ink</span></div>
+          <div style="display: flex; flex-direction: column; gap: 4px;"><div style="height: 20px; border-radius: 4px 4px 0 0; background: #55595e;"></div><div style="height: 24px; border-radius: 0 0 4px 4px; background: #c4c0b8; margin-top: -4px;"></div><span style="font-size: 9.5px; color: #aaa59d;">#c4c0b8</span><span style="font-size: 9px; color: #77736d;">ink 2</span></div>
+          <div style="display: flex; flex-direction: column; gap: 4px;"><div style="height: 20px; border-radius: 4px 4px 0 0; background: #83878c;"></div><div style="height: 24px; border-radius: 0 0 4px 4px; background: #96918a; margin-top: -4px;"></div><span style="font-size: 9.5px; color: #aaa59d;">#96918a</span><span style="font-size: 9px; color: #77736d;">muted</span></div>
+          <div style="display: flex; flex-direction: column; gap: 4px;"><div style="height: 20px; border-radius: 4px 4px 0 0; background: #a3a7ac;"></div><div style="height: 24px; border-radius: 0 0 4px 4px; background: #77736d; margin-top: -4px;"></div><span style="font-size: 9.5px; color: #aaa59d;">#77736d</span><span style="font-size: 9px; color: #77736d;">faint</span></div>
+          <div style="display: flex; flex-direction: column; gap: 4px;"><div style="height: 20px; border-radius: 4px 4px 0 0; background: #c9ccd1;"></div><div style="height: 24px; border-radius: 0 0 4px 4px; background: #565350; margin-top: -4px;"></div><span style="font-size: 9.5px; color: #aaa59d;">#565350</span><span style="font-size: 9px; color: #77736d;">disabled</span></div>
+        </div>
+      </div>
+
+      <div style="display: flex; flex-direction: column; gap: 10px;">
+        <span style="font-size: 11px; font-weight: 600; letter-spacing: 0.1em; color: #96918a;">ACCENT &amp; STATUS</span>
+        <div style="display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px;">
+          <div style="display: flex; flex-direction: column; gap: 4px;"><div style="height: 20px; border-radius: 4px 4px 0 0; background: #2f5d7c;"></div><div style="height: 24px; border-radius: 0 0 4px 4px; background: #7fb0d1; margin-top: -4px;"></div><span style="font-size: 9.5px; color: #aaa59d;">#7fb0d1</span><span style="font-size: 9px; color: #77736d;">steel</span></div>
+          <div style="display: flex; flex-direction: column; gap: 4px;"><div style="height: 20px; border-radius: 4px 4px 0 0; background: #1f4358;"></div><div style="height: 24px; border-radius: 0 0 4px 4px; background: #a8cbe3; margin-top: -4px;"></div><span style="font-size: 9.5px; color: #aaa59d;">#a8cbe3</span><span style="font-size: 9px; color: #77736d;">steel hi</span></div>
+          <div style="display: flex; flex-direction: column; gap: 4px;"><div style="height: 20px; border-radius: 4px 4px 0 0; background: #2f7a52;"></div><div style="height: 24px; border-radius: 0 0 4px 4px; background: #57b183; margin-top: -4px;"></div><span style="font-size: 9.5px; color: #aaa59d;">#57b183</span><span style="font-size: 9px; color: #77736d;">matched</span></div>
+          <div style="display: flex; flex-direction: column; gap: 4px;"><div style="height: 20px; border-radius: 4px 4px 0 0; background: #a8620f;"></div><div style="height: 24px; border-radius: 0 0 4px 4px; background: #d99a4e; margin-top: -4px;"></div><span style="font-size: 9.5px; color: #aaa59d;">#d99a4e</span><span style="font-size: 9px; color: #77736d;">attention</span></div>
+          <div style="display: flex; flex-direction: column; gap: 4px;"><div style="height: 20px; border-radius: 4px 4px 0 0; background: #b0332e;"></div><div style="height: 24px; border-radius: 0 0 4px 4px; background: #e8756e; margin-top: -4px;"></div><span style="font-size: 9.5px; color: #aaa59d;">#e8756e</span><span style="font-size: 9px; color: #77736d;">expired</span></div>
+        </div>
+      </div>
+
+      <div style="display: flex; flex-direction: column; gap: 10px;">
+        <span style="font-size: 11px; font-weight: 600; letter-spacing: 0.1em; color: #96918a;">ROW TINTS</span>
+        <div style="display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px;">
+          <div style="display: flex; flex-direction: column; gap: 4px;"><div style="height: 26px; border-radius: 4px; background: #1e2b33; border: 1px solid #2c3f4b;"></div><span style="font-size: 9.5px; color: #aaa59d;">#1e2b33</span></div>
+          <div style="display: flex; flex-direction: column; gap: 4px;"><div style="height: 26px; border-radius: 4px; background: #1b2a22; border: 1px solid #2a4436;"></div><span style="font-size: 9.5px; color: #aaa59d;">#1b2a22</span></div>
+          <div style="display: flex; flex-direction: column; gap: 4px;"><div style="height: 26px; border-radius: 4px; background: #2e2418; border: 1px solid #4a3a24;"></div><span style="font-size: 9.5px; color: #aaa59d;">#2e2418</span></div>
+          <div style="display: flex; flex-direction: column; gap: 4px;"><div style="height: 26px; border-radius: 4px; background: #2e1d1c; border: 1px solid #4d2f2d;"></div><span style="font-size: 9.5px; color: #aaa59d;">#2e1d1c</span></div>
+          <div style="display: flex; flex-direction: column; gap: 4px; justify-content: center;"><span style="font-size: 9px; color: #77736d; line-height: 1.4;">behind flagged rows only</span></div>
+        </div>
+      </div>
+
+      <!-- what does not invert -->
+      <div style="background: #232220; border: 1px solid #35332f; border-radius: 12px; padding: 14px; display: flex; gap: 14px; align-items: center;">
+        <div style="width: 62px; height: 78px; border-radius: 5px; background: #ece7dd; border: 1px solid #ddd6c9; display: flex; flex-direction: column; gap: 4px; padding: 9px 8px; flex: none;">
+          <div style="height: 4px; width: 65%; border-radius: 1px; background: #c3bbad;"></div>
+          <div style="height: 6px; width: 92%; border-radius: 1px; background: #56534d;"></div>
+          <div style="height: 4px; width: 55%; border-radius: 1px; background: #c3bbad;"></div>
+          <div style="flex-grow: 1;"></div>
+          <div style="height: 5px; width: 78%; border-radius: 1px; background: #9c2f2b;"></div>
+        </div>
+        <div style="display: flex; flex-direction: column; gap: 5px;">
+          <span style="font-size: 13px; font-weight: 600;">Artwork does not invert</span>
+          <span style="font-size: 12px; color: #aaa59d; line-height: 1.5;">Scanned labels, document pages and photo thumbnails keep their real colours in both themes — a photograph of paper is light paper. Only chrome follows the theme.</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- RIGHT: components -->
+    <div style="display: flex; flex-direction: column; gap: 18px;">
+
+      <div style="display: flex; flex-direction: column; gap: 10px;">
+        <span style="font-size: 11px; font-weight: 600; letter-spacing: 0.1em; color: #96918a;">LABEL MATCH STATUS</span>
+        <div style="display: flex; flex-wrap: wrap; gap: 8px;">
+          <div style="display: flex; align-items: center; gap: 6px; background: #1b2a22; border: 1px solid #2a4436; border-radius: 999px; padding: 6px 11px;">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#57b183" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12.6l5 5L20 6.6"></path></svg>
+            <span style="font-size: 12px; font-weight: 600; color: #57b183;">Matched</span>
+          </div>
+          <div style="display: flex; align-items: center; gap: 6px; background: #2e2418; border: 1px solid #4a3a24; border-radius: 999px; padding: 6px 11px;">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#d99a4e" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><path d="M9.6 9.6a2.5 2.5 0 1 1 3 3.3v1.3"></path><path d="M12.6 16.8v.1"></path></svg>
+            <span style="font-size: 12px; font-weight: 600; color: #d99a4e;">Unmatched</span>
+          </div>
+          <div style="display: flex; align-items: center; gap: 6px; background: #2e1d1c; border: 1px solid #4d2f2d; border-radius: 999px; padding: 6px 11px;">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#e8756e" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><path d="M12 7.6v5"></path><path d="M12 16.2v.1"></path></svg>
+            <span style="font-size: 12px; font-weight: 600; color: #e8756e;">Expired</span>
+          </div>
+          <div style="display: flex; align-items: center; gap: 6px; background: #2e2418; border: 1px solid #4a3a24; border-radius: 999px; padding: 6px 11px;">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#d99a4e" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.8l9 15.4H3z"></path><path d="M12 10v3.4"></path><path d="M12 16.4v.1"></path></svg>
+            <span style="font-size: 12px; font-weight: 600; color: #d99a4e;">No order</span>
+          </div>
+        </div>
+        <div style="display: flex; flex-wrap: wrap; gap: 8px;">
+          <span style="font-size: 11px; font-weight: 600; color: #57b183; background: #1b2a22; border-radius: 999px; padding: 4px 10px;">Reconciled</span>
+          <span style="font-size: 11px; font-weight: 600; color: #d99a4e; background: #2e2418; border-radius: 999px; padding: 4px 10px;">Needs attention</span>
+          <span style="font-size: 11px; font-weight: 600; color: #e8756e; background: #2e1d1c; border-radius: 999px; padding: 4px 10px;">Expired label</span>
+          <span style="font-size: 11px; font-weight: 600; color: #aaa59d; background: #2c2a28; border-radius: 999px; padding: 4px 10px;">Awaiting labels</span>
+          <span style="font-size: 11px; font-weight: 600; color: #aaa59d; background: #2c2a28; border-radius: 999px; padding: 4px 10px;">No items detected</span>
+        </div>
+      </div>
+
+      <div style="display: flex; flex-direction: column; gap: 10px;">
+        <span style="font-size: 11px; font-weight: 600; letter-spacing: 0.1em; color: #96918a;">COMPONENTS</span>
+
+        <div style="display: flex; flex-direction: column; gap: 9px; background: #232220; border: 1px solid #35332f; border-radius: 12px; padding: 14px;">
+          <span style="font-size: 11px; color: #96918a;">Progress meter — matched / flagged / waiting</span>
+          <div style="height: 8px; border-radius: 4px; background: #302e2b;"></div>
+          <div style="height: 8px; border-radius: 4px; background: #302e2b; display: flex; gap: 2px; overflow: hidden;">
+            <div style="flex-grow: 7; background: #57b183;"></div>
+            <div style="flex-grow: 1; background: #e8756e;"></div>
+            <div style="flex-grow: 4; background: #302e2b;"></div>
+          </div>
+          <div style="height: 8px; border-radius: 4px; background: #57b183;"></div>
+        </div>
+
+        <div style="background: #232220; border: 1px solid #35332f; border-radius: 12px; overflow: hidden;">
+          <div style="display: flex; align-items: center; gap: 12px; padding: 11px 14px; border-bottom: 1px solid #2c2a28; min-height: 56px;">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#57b183" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><path d="M8.5 12.2l2.4 2.4 4.6-4.9"></path></svg>
+            <div style="display: flex; flex-direction: column; gap: 2px; flex-grow: 1;">
+              <span style="font-size: 14px; font-weight: 500;">Μινέρβα Ελαιόλαδο 1L</span>
+              <span style="font-size: 11px; color: #96918a;">6 τεμ · lot L2249 · match 96</span>
+            </div>
+          </div>
+          <div style="display: flex; align-items: center; gap: 12px; padding: 11px 14px; border-bottom: 1px solid #2c2a28; min-height: 56px;">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#565350" stroke-width="2.2"><circle cx="12" cy="12" r="9" stroke-dasharray="3 3.4"></circle></svg>
+            <div style="display: flex; flex-direction: column; gap: 2px; flex-grow: 1;">
+              <span style="font-size: 14px; font-weight: 500; color: #aaa59d;">Λουξ Λεμονάδα 330ml</span>
+              <span style="font-size: 11px; color: #77736d;">24 τεμ · not scanned</span>
+            </div>
+          </div>
+          <div style="display: flex; align-items: center; gap: 12px; padding: 11px 14px; background: #2e1d1c; min-height: 56px;">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#e8756e" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><path d="M12 7.6v5"></path><path d="M12 16.2v.1"></path></svg>
+            <div style="display: flex; flex-direction: column; gap: 2px; flex-grow: 1;">
+              <span style="font-size: 14px; font-weight: 500;">ΦΑΓΕ Total 2% 1kg</span>
+              <span style="font-size: 11px; color: #e8756e; font-weight: 500;">Expired 3 days ago · 09 Sep</span>
+            </div>
+            <span style="font-size: 11px; font-weight: 600; color: #e8756e; border: 1px solid #4d2f2d; border-radius: 999px; padding: 5px 10px;">Resolve</span>
+          </div>
+        </div>
+
+        <div style="display: flex; flex-direction: column; gap: 8px;">
+          <div style="height: 52px; border-radius: 26px; background: #7fb0d1; display: flex; align-items: center; justify-content: center; gap: 9px;">
+            <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="#1a1918" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9V7a2 2 0 0 1 2-2h2"></path><path d="M17 5h2a2 2 0 0 1 2 2v2"></path><path d="M21 15v2a2 2 0 0 1-2 2h-2"></path><path d="M7 19H5a2 2 0 0 1-2-2v-2"></path><circle cx="12" cy="12" r="3.2"></circle></svg>
+            <span style="font-size: 15px; font-weight: 600; color: #1a1918; font-family: 'Space Grotesk', sans-serif;">Scan next label</span>
+          </div>
+          <div style="display: flex; gap: 8px;">
+            <div style="flex-grow: 1; height: 46px; border-radius: 23px; border: 1px solid #3d3a36; background: #232220; display: flex; align-items: center; justify-content: center;">
+              <span style="font-size: 14px; font-weight: 600; color: #f0ede7;">Secondary</span>
+            </div>
+            <div style="flex-grow: 1; height: 46px; border-radius: 23px; background: #e8756e; display: flex; align-items: center; justify-content: center;">
+              <span style="font-size: 14px; font-weight: 600; color: #1a1918;">Reject</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div style="display: flex; gap: 10px; background: #232220; border: 1px solid #35332f; border-radius: 12px; padding: 13px 14px;">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#77736d" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex: none; margin-top: 2px;"><circle cx="12" cy="12" r="9"></circle><path d="M12 7.6v4.8l3 1.8"></path></svg>
+        <span style="font-size: 12px; color: #aaa59d; line-height: 1.55;">Filled controls flip their ink: an accent button is dark text on light blue here, where in the light theme it is white on deep steel.</span>
+      </div>
+    </div>
+  </div>
+</div>
+</x-dc>
+</body>
+</html>

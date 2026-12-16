@@ -1,0 +1,94 @@
+{
+  "pages": [
+    { "id": "page-3", "name": "Dark" },
+    { "id": "page-1", "name": "Web" },
+    { "id": "page-2", "name": "Mobile" }
+  ],
+  "artboards": [
+    { "file": "Dashboard.dc.html", "page": "page-1", "x": 0, "y": 0, "w": 1440, "h": 900, "title": "Overview" },
+    { "file": "WebOrders.dc.html", "page": "page-1", "x": 1560, "y": 0, "w": 1440, "h": 900, "title": "Orders" },
+    { "file": "WebOrderDetail.dc.html", "page": "page-1", "x": 3120, "y": 0, "w": 1440, "h": 900, "title": "Order detail" },
+    { "file": "WebReview.dc.html", "page": "page-1", "x": 0, "y": 1040, "w": 1440, "h": 900, "title": "Extraction review" },
+    { "file": "WebExceptions.dc.html", "page": "page-1", "x": 1560, "y": 1040, "w": 1440, "h": 900, "title": "Exceptions" },
+    { "file": "WebForecasts.dc.html", "page": "page-1", "x": 3120, "y": 1040, "w": 1440, "h": 900, "title": "Forecasts" },
+    { "file": "WebScans.dc.html", "page": "page-1", "x": 0, "y": 2080, "w": 1440, "h": 900, "title": "Scans" },
+
+    { "file": "Main.dc.html", "page": "page-2", "x": 0, "y": 0, "w": 390, "h": 844, "title": "1 · Today at the dock" },
+    { "file": "Camera.dc.html", "page": "page-2", "x": 470, "y": 0, "w": 390, "h": 844, "title": "2 · Scan" },
+    { "file": "OrderScan.dc.html", "page": "page-2", "x": 940, "y": 0, "w": 390, "h": 844, "title": "3 · Order extracted" },
+    { "file": "Receiving.dc.html", "page": "page-2", "x": 1410, "y": 0, "w": 390, "h": 844, "title": "4 · Receiving session" },
+    { "file": "LabelResult.dc.html", "page": "page-2", "x": 1880, "y": 0, "w": 390, "h": 844, "title": "5 · Label scanned" },
+    { "file": "Exception.dc.html", "page": "page-2", "x": 0, "y": 984, "w": 390, "h": 844, "title": "6 · Exception" },
+    { "file": "Orders.dc.html", "page": "page-2", "x": 470, "y": 984, "w": 390, "h": 844, "title": "7 · Orders" },
+    { "file": "Forecast.dc.html", "page": "page-2", "x": 940, "y": 984, "w": 390, "h": 844, "title": "8 · Demand forecast" },
+    { "file": "StyleTile.dc.html", "page": "page-2", "x": 1410, "y": 984, "w": 900, "h": 980, "title": "Style tile · light" },
+
+    { "file": "DarkDashboard.dc.html", "page": "page-3", "x": 0, "y": 0, "w": 1440, "h": 900, "title": "Overview" },
+    { "file": "DarkWebOrders.dc.html", "page": "page-3", "x": 1560, "y": 0, "w": 1440, "h": 900, "title": "Orders" },
+    { "file": "DarkWebOrderDetail.dc.html", "page": "page-3", "x": 3120, "y": 0, "w": 1440, "h": 900, "title": "Order detail" },
+    { "file": "DarkWebReview.dc.html", "page": "page-3", "x": 0, "y": 1040, "w": 1440, "h": 900, "title": "Extraction review" },
+    { "file": "DarkWebExceptions.dc.html", "page": "page-3", "x": 1560, "y": 1040, "w": 1440, "h": 900, "title": "Exceptions" },
+    { "file": "DarkWebForecasts.dc.html", "page": "page-3", "x": 3120, "y": 1040, "w": 1440, "h": 900, "title": "Forecasts" },
+    { "file": "DarkWebScans.dc.html", "page": "page-3", "x": 0, "y": 2080, "w": 1440, "h": 900, "title": "Scans" },
+    { "file": "DarkTokens.dc.html", "page": "page-3", "x": 1560, "y": 2080, "w": 900, "h": 980, "title": "Style tile · dark" },
+
+    { "file": "DarkMain.dc.html", "page": "page-3", "x": 0, "y": 3200, "w": 390, "h": 844, "title": "Today at the dock" },
+    { "file": "DarkOrderScan.dc.html", "page": "page-3", "x": 470, "y": 3200, "w": 390, "h": 844, "title": "Order extracted" },
+    { "file": "DarkReceiving.dc.html", "page": "page-3", "x": 940, "y": 3200, "w": 390, "h": 844, "title": "Receiving session" },
+    { "file": "DarkLabelResult.dc.html", "page": "page-3", "x": 1410, "y": 3200, "w": 390, "h": 844, "title": "Label scanned" },
+    { "file": "DarkException.dc.html", "page": "page-3", "x": 1880, "y": 3200, "w": 390, "h": 844, "title": "Exception" },
+    { "file": "DarkOrders.dc.html", "page": "page-3", "x": 2350, "y": 3200, "w": 390, "h": 844, "title": "Orders" },
+    { "file": "DarkForecast.dc.html", "page": "page-3", "x": 2820, "y": 3200, "w": 390, "h": 844, "title": "Demand forecast" }
+  ],
+  "annotations": [
+    {
+      "id": "dark-note",
+      "page": "page-3",
+      "x": 0,
+      "y": -280,
+      "w": 760,
+      "text": "Dark mode — the same screens, one token swap.\n\nNothing about the layout, spacing or hierarchy changes: every light token has exactly one dark counterpart, so this is a theme rather than a redesign.\n\nTwo things deliberately do not simply invert. Filled controls flip their ink — an accent button is dark text on light blue here. And artwork stays as it is: a scanned label, a document page and a photo thumbnail keep their real colours, because a photograph of paper is light paper in any theme."
+    },
+    {
+      "id": "dark-note-2",
+      "page": "page-3",
+      "x": 0,
+      "y": 3080,
+      "w": 660,
+      "text": "The phone screens, where dark mode actually earns its keep — a dim loading bay at seven in the morning. The camera screen is not repeated: a viewfinder is dark in both themes."
+    },
+    {
+      "id": "web-note",
+      "page": "page-1",
+      "x": 0,
+      "y": -250,
+      "w": 720,
+      "text": "Backdock on the web — the manager's side, 1440 × 900.\n\nTop row: the overview, the order list, and one order's reconciliation with the document beside it.\n\nSecond row: extraction review with the bounding boxes on the page, the exceptions queue, and forecasts across products."
+    },
+    {
+      "id": "web-note-2",
+      "page": "page-1",
+      "x": 0,
+      "y": 1960,
+      "w": 640,
+      "text": "Scans keeps every original — order documents, labels and plain image scans — searchable by caption and detected text."
+    },
+    {
+      "id": "mobile-note",
+      "page": "page-2",
+      "x": 0,
+      "y": -250,
+      "w": 660,
+      "text": "Backdock on the phone — what the person at the receiving door uses.\n\nTop row is the main loop, left to right: open the dock, scan the supplier order, check the extraction, then work the receiving session scanning label after label.\n\nSample data is real to the app — Greek product names, the four match statuses, and WRatio scores read against the 88 threshold."
+    },
+    {
+      "id": "mobile-note-2",
+      "page": "page-2",
+      "x": 0,
+      "y": 872,
+      "w": 620,
+      "text": "Second row: what happens when reconciliation fails, the order history, and the per-product forecast — plus the style tile both platforms are built from."
+    }
+  ],
+  "launch": { "view": "canvas", "page": "page-3" }
+}

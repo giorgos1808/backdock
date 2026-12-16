@@ -1,0 +1,131 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; }
+    body { margin: 0; font-family: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif; }
+    a { color: #2f5d7c; text-decoration: none; }
+    a:hover { color: #1f4358; }
+  </style>
+</helmet>
+
+<div style="width: 390px; height: 844px; background: #f4f2ee; color: #1b1d1f; border-radius: 26px; overflow: hidden; display: flex; flex-direction: column; box-sizing: border-box;">
+
+  <!-- top bar -->
+  <div style="display: flex; align-items: center; justify-content: space-between; padding: 26px 20px 14px;">
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#1b1d1f" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"></path></svg>
+    <span style="font-size: 13px; font-weight: 600;">Review extraction</span>
+    <span style="font-size: 13px; font-weight: 500; color: #83878c;">Re-scan</span>
+  </div>
+
+  <div style="padding: 4px 20px 16px;">
+    <div style="font-family: 'Space Grotesk', sans-serif; font-size: 24px; font-weight: 600; letter-spacing: -0.02em;">Supplier order</div>
+    <div style="font-size: 13px; color: #83878c; padding-top: 3px;">prebuilt-invoice · 12 lines found</div>
+  </div>
+
+  <div style="flex-grow: 1; background: #ffffff; border-top: 1px solid #e0ddd6; display: flex; flex-direction: column; overflow: hidden;">
+
+    <!-- source document -->
+    <div style="display: flex; align-items: center; gap: 13px; padding: 14px 20px; border-bottom: 1px solid #f0ede7;">
+      <div style="width: 42px; height: 54px; border-radius: 4px; background: #f4f2ee; border: 1px solid #e0ddd6; display: flex; flex-direction: column; gap: 3px; padding: 7px 6px; box-sizing: border-box;">
+        <div style="height: 3px; width: 70%; background: #cfcbc3;"></div>
+        <div style="height: 3px; width: 90%; background: #cfcbc3;"></div>
+        <div style="height: 3px; width: 55%; background: #cfcbc3;"></div>
+        <div style="height: 1px; background: #e0ddd6; margin: 2px 0;"></div>
+        <div style="height: 3px; width: 85%; background: #cfcbc3;"></div>
+        <div style="height: 3px; width: 80%; background: #cfcbc3;"></div>
+      </div>
+      <div style="display: flex; flex-direction: column; gap: 2px; flex-grow: 1;">
+        <span style="font-size: 14px; font-weight: 500;">order-4471.pdf</span>
+        <span style="font-size: 12px; color: #83878c;">2 pages · scanned 14:05</span>
+      </div>
+      <span style="font-size: 13px; font-weight: 600; color: #2f5d7c;">View</span>
+    </div>
+
+    <!-- header fields -->
+    <div style="display: flex; flex-direction: column;">
+
+      <div style="display: flex; align-items: center; gap: 12px; padding: 13px 20px; border-bottom: 1px solid #f0ede7; min-height: 52px;">
+        <span style="font-size: 13px; color: #83878c; width: 104px;">Supplier</span>
+        <span style="font-size: 15px; font-weight: 500; flex-grow: 1;">ΑΒ Βασιλόπουλος</span>
+      </div>
+
+      <div style="display: flex; align-items: center; gap: 12px; padding: 13px 20px; border-bottom: 1px solid #f0ede7; min-height: 52px;">
+        <span style="font-size: 13px; color: #83878c; width: 104px;">Order number</span>
+        <span style="font-size: 15px; font-weight: 500; flex-grow: 1;">4471</span>
+      </div>
+
+      <div style="display: flex; align-items: center; gap: 12px; padding: 13px 20px; border-bottom: 1px solid #f0ede7; background: #fdf8f1; min-height: 52px;">
+        <span style="font-size: 13px; color: #83878c; width: 104px;">Order date</span>
+        <span style="font-size: 15px; font-weight: 500; flex-grow: 1; border-bottom: 2px dotted #a8620f; padding-bottom: 1px;">12 Sep 2026</span>
+        <span style="font-size: 12px; font-weight: 600; color: #a8620f;">0.61</span>
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#a8620f" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16.5 4.5l3 3L8 19l-4 1 1-4z"></path></svg>
+      </div>
+    </div>
+
+    <!-- line items -->
+    <div style="display: flex; align-items: baseline; justify-content: space-between; padding: 16px 20px 8px;">
+      <span style="font-size: 11px; font-weight: 600; letter-spacing: 0.1em; color: #83878c;">LINE ITEMS · 12</span>
+      <span style="font-size: 12px; font-weight: 600; color: #a8620f;">2 below 0.80</span>
+    </div>
+
+    <div style="display: flex; flex-direction: column; flex-grow: 1;">
+
+      <div style="display: flex; align-items: center; gap: 12px; padding: 12px 20px; border-top: 1px solid #f0ede7; min-height: 56px;">
+        <div style="display: flex; flex-direction: column; gap: 2px; flex-grow: 1;">
+          <span style="font-size: 15px; font-weight: 500;">Μινέρβα Ελαιόλαδο 1L</span>
+          <span style="font-size: 12px; color: #83878c;">€7.40 each</span>
+        </div>
+        <span style="font-family: 'Space Grotesk', sans-serif; font-size: 17px; font-weight: 600;">6</span>
+      </div>
+
+      <div style="display: flex; align-items: center; gap: 12px; padding: 12px 20px; border-top: 1px solid #f0ede7; min-height: 56px;">
+        <div style="display: flex; flex-direction: column; gap: 2px; flex-grow: 1;">
+          <span style="font-size: 15px; font-weight: 500;">Barilla Penne Rigate 500g</span>
+          <span style="font-size: 12px; color: #83878c;">€1.15 each</span>
+        </div>
+        <span style="font-family: 'Space Grotesk', sans-serif; font-size: 17px; font-weight: 600;">12</span>
+      </div>
+
+      <div style="display: flex; align-items: center; gap: 12px; padding: 12px 20px; border-top: 1px solid #f0ede7; min-height: 56px;">
+        <div style="display: flex; flex-direction: column; gap: 2px; flex-grow: 1;">
+          <span style="font-size: 15px; font-weight: 500;">ΦΑΓΕ Total 2% 1kg</span>
+          <span style="font-size: 12px; color: #83878c;">€4.20 each</span>
+        </div>
+        <span style="font-family: 'Space Grotesk', sans-serif; font-size: 17px; font-weight: 600;">4</span>
+      </div>
+
+      <div style="display: flex; align-items: center; gap: 12px; padding: 12px 20px; border-top: 1px solid #f0ede7; background: #fdf8f1; min-height: 56px;">
+        <div style="display: flex; flex-direction: column; gap: 3px; flex-grow: 1;">
+          <span style="font-size: 15px; font-weight: 500; border-bottom: 2px dotted #a8620f; align-self: flex-start; padding-bottom: 1px;">Λουξ Λεμονάδα 330ml</span>
+          <span style="font-size: 12px; color: #a8620f;">name 0.58 · tap to correct</span>
+        </div>
+        <span style="font-family: 'Space Grotesk', sans-serif; font-size: 17px; font-weight: 600;">24</span>
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#a8620f" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16.5 4.5l3 3L8 19l-4 1 1-4z"></path></svg>
+      </div>
+
+      <div style="display: flex; align-items: center; justify-content: center; gap: 6px; padding: 14px 20px; border-top: 1px solid #f0ede7;">
+        <span style="font-size: 13px; font-weight: 600; color: #2f5d7c;">8 more lines</span>
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#2f5d7c" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"></path></svg>
+      </div>
+    </div>
+  </div>
+
+  <!-- confirm -->
+  <div style="padding: 14px 20px 24px; background: #ffffff; border-top: 1px solid #e0ddd6; display: flex; flex-direction: column; gap: 10px;">
+    <div style="height: 56px; border-radius: 28px; background: #2f5d7c; color: #ffffff; display: flex; align-items: center; justify-content: center;">
+      <span style="font-size: 16px; font-weight: 600; font-family: 'Space Grotesk', sans-serif;">Confirm 12 lines</span>
+    </div>
+    <span style="font-size: 12px; color: #83878c; text-align: center;">Confirming opens a receiving session for this order.</span>
+  </div>
+</div>
+</x-dc>
+</body>
+</html>

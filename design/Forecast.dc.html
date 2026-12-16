@@ -1,0 +1,165 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; }
+    body { margin: 0; font-family: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif; }
+    a { color: #2f5d7c; text-decoration: none; }
+    a:hover { color: #1f4358; }
+  </style>
+</helmet>
+
+<div style="width: 390px; height: 844px; background: #f4f2ee; color: #1b1d1f; border-radius: 26px; overflow: hidden; display: flex; flex-direction: column; box-sizing: border-box;">
+
+  <!-- top bar -->
+  <div style="display: flex; align-items: center; justify-content: space-between; padding: 26px 20px 12px;">
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#1b1d1f" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"></path></svg>
+    <span style="font-size: 13px; font-weight: 600;">Demand forecast</span>
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#1b1d1f" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16"></path><path d="M7 12h10"></path><path d="M10 18h4"></path></svg>
+  </div>
+
+  <!-- product switcher -->
+  <div style="margin: 4px 20px 0; background: #ffffff; border: 1px solid #e0ddd6; border-radius: 12px; padding: 13px 16px; display: flex; align-items: center; gap: 12px; min-height: 60px;">
+    <div style="display: flex; flex-direction: column; gap: 2px; flex-grow: 1;">
+      <span style="font-size: 16px; font-weight: 600;">Μινέρβα Ελαιόλαδο 1L</span>
+      <span style="font-size: 12px; color: #83878c;">Λάδια &amp; ξύδια · τεμ</span>
+    </div>
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#b4b8bd" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"></path></svg>
+  </div>
+
+  <div style="flex-grow: 1; display: flex; flex-direction: column; gap: 12px; padding: 12px 20px 0; overflow: hidden;">
+
+    <!-- hero prediction -->
+    <div style="background: #ffffff; border: 1px solid #e0ddd6; border-radius: 14px; padding: 16px; display: flex; flex-direction: column; gap: 12px;">
+      <div style="font-size: 11px; font-weight: 600; letter-spacing: 0.09em; color: #83878c;">SUGGESTED NEXT ORDER</div>
+      <div style="display: flex; align-items: baseline; gap: 9px;">
+        <span style="font-family: 'Space Grotesk', sans-serif; font-size: 44px; font-weight: 600; letter-spacing: -0.035em; line-height: 1;">8.3</span>
+        <span style="font-size: 15px; color: #6b6f74;">τεμ</span>
+        <span style="font-size: 13px; color: #83878c; padding-left: 4px;">± 1.4</span>
+      </div>
+      <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+        <div style="display: flex; align-items: center; gap: 6px; background: #eef4f8; border-radius: 999px; padding: 5px 11px;">
+          <div style="width: 7px; height: 7px; border-radius: 4px; background: #2f5d7c;"></div>
+          <span style="font-size: 12px; font-weight: 600; color: #1f4358;">lgbm v4</span>
+        </div>
+        <div style="display: flex; align-items: center; gap: 6px; background: #f0ede7; border-radius: 999px; padding: 5px 11px;">
+          <span style="font-size: 12px; color: #6b6f74;">baseline 7.0</span>
+        </div>
+      </div>
+      <div style="font-size: 12px; color: #83878c; line-height: 1.5; border-top: 1px solid #f0ede7; padding-top: 10px;">
+        The model is used because it beat the 3-order rolling average on the last 20 orders. Falls back to baseline if no model is registered.
+      </div>
+    </div>
+
+    <!-- chart -->
+    <div style="background: #ffffff; border: 1px solid #e0ddd6; border-radius: 14px; padding: 16px; display: flex; flex-direction: column; gap: 8px;">
+      <div style="display: flex; align-items: baseline; justify-content: space-between; gap: 10px;">
+        <span style="font-size: 13px; font-weight: 600;">Quantity ordered</span>
+        <span style="font-size: 11px; color: #a3a7ac;">last 8 orders · Feb–Sep 2026</span>
+      </div>
+
+      <svg viewBox="0 0 318 190" width="100%" style="display: block; overflow: visible;">
+        <!-- grid -->
+        <line x1="24" y1="158" x2="312" y2="158" stroke="#ebe8e2" stroke-width="1"></line>
+        <line x1="24" y1="121.3" x2="312" y2="121.3" stroke="#ebe8e2" stroke-width="1"></line>
+        <line x1="24" y1="84.7" x2="312" y2="84.7" stroke="#ebe8e2" stroke-width="1"></line>
+        <line x1="24" y1="48" x2="312" y2="48" stroke="#ebe8e2" stroke-width="1"></line>
+
+        <!-- y labels -->
+        <text x="16" y="161" text-anchor="end" font-family="IBM Plex Sans, sans-serif" font-size="9.5" fill="#a3a7ac">4</text>
+        <text x="16" y="124.3" text-anchor="end" font-family="IBM Plex Sans, sans-serif" font-size="9.5" fill="#a3a7ac">6</text>
+        <text x="16" y="87.7" text-anchor="end" font-family="IBM Plex Sans, sans-serif" font-size="9.5" fill="#a3a7ac">8</text>
+        <text x="16" y="51" text-anchor="end" font-family="IBM Plex Sans, sans-serif" font-size="9.5" fill="#a3a7ac">10</text>
+
+        <!-- forecast range cone -->
+        <path d="M269 103 L304 53.5 L304 104.8 Z" fill="#2f5d7c" fill-opacity="0.12"></path>
+
+        <!-- history line -->
+        <polyline points="24,139.7 59,84.7 94,121.3 129,66.3 164,103 199,121.3 234,84.7 269,103" fill="none" stroke="#2f5d7c" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></polyline>
+
+        <!-- forecast segment -->
+        <line x1="269" y1="103" x2="304" y2="79.2" stroke="#2f5d7c" stroke-width="2" stroke-dasharray="4 3.5" stroke-linecap="round"></line>
+
+        <!-- history markers -->
+        <circle cx="24" cy="139.7" r="4" fill="#2f5d7c" stroke="#ffffff" stroke-width="2"></circle>
+        <circle cx="59" cy="84.7" r="4" fill="#2f5d7c" stroke="#ffffff" stroke-width="2"></circle>
+        <circle cx="94" cy="121.3" r="4" fill="#2f5d7c" stroke="#ffffff" stroke-width="2"></circle>
+        <circle cx="129" cy="66.3" r="4" fill="#2f5d7c" stroke="#ffffff" stroke-width="2"></circle>
+        <circle cx="164" cy="103" r="4" fill="#2f5d7c" stroke="#ffffff" stroke-width="2"></circle>
+        <circle cx="199" cy="121.3" r="4" fill="#2f5d7c" stroke="#ffffff" stroke-width="2"></circle>
+        <circle cx="269" cy="103" r="4" fill="#2f5d7c" stroke="#ffffff" stroke-width="2"></circle>
+
+        <!-- forecast marker -->
+        <circle cx="304" cy="79.2" r="5" fill="#ffffff" stroke="#2f5d7c" stroke-width="2.5"></circle>
+        <text x="304" y="68" text-anchor="middle" font-family="Space Grotesk, sans-serif" font-size="11" font-weight="600" fill="#1f4358">8.3</text>
+
+        <!-- hover crosshair + tooltip on one point -->
+        <line x1="234" y1="42" x2="234" y2="84.7" stroke="#c9ccd1" stroke-width="1" stroke-dasharray="3 3"></line>
+        <circle cx="234" cy="84.7" r="5.5" fill="#2f5d7c" stroke="#ffffff" stroke-width="2.5"></circle>
+        <rect x="162" y="2" width="144" height="38" rx="7" fill="#1b1d1f"></rect>
+        <text x="172" y="18" font-family="IBM Plex Sans, sans-serif" font-size="10.5" font-weight="600" fill="#f4f2ee">12 Aug 2026 · 8 τεμ</text>
+        <text x="172" y="32" font-family="IBM Plex Sans, sans-serif" font-size="9.5" fill="#a3a7ac">ΑΒ Βασιλόπουλος · #4402</text>
+
+        <!-- x labels -->
+        <text x="24" y="176" text-anchor="middle" font-family="IBM Plex Sans, sans-serif" font-size="9.5" fill="#a3a7ac">Feb</text>
+        <text x="129" y="176" text-anchor="middle" font-family="IBM Plex Sans, sans-serif" font-size="9.5" fill="#a3a7ac">May</text>
+        <text x="234" y="176" text-anchor="middle" font-family="IBM Plex Sans, sans-serif" font-size="9.5" fill="#a3a7ac">Aug</text>
+        <text x="304" y="176" text-anchor="middle" font-family="IBM Plex Sans, sans-serif" font-size="9.5" font-weight="600" fill="#6b6f74">next</text>
+      </svg>
+
+      <div style="display: flex; gap: 16px; padding-top: 2px;">
+        <div style="display: flex; align-items: center; gap: 6px;">
+          <div style="width: 14px; height: 2px; background: #2f5d7c;"></div>
+          <span style="font-size: 11px; color: #83878c;">ordered</span>
+        </div>
+        <div style="display: flex; align-items: center; gap: 6px;">
+          <div style="width: 14px; height: 0; border-top: 2px dashed #2f5d7c;"></div>
+          <span style="font-size: 11px; color: #83878c;">forecast</span>
+        </div>
+        <div style="display: flex; align-items: center; gap: 6px;">
+          <div style="width: 14px; height: 9px; border-radius: 2px; background: #d5e1e9;"></div>
+          <span style="font-size: 11px; color: #83878c;">± 1.4 range</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- recent orders -->
+    <div style="display: flex; flex-direction: column; gap: 8px;">
+      <div style="display: flex; align-items: baseline; justify-content: space-between;">
+        <span style="font-size: 11px; font-weight: 600; letter-spacing: 0.1em; color: #83878c;">RECENT ORDERS</span>
+        <span style="font-size: 12px; font-weight: 600; color: #2f5d7c;">See all 8</span>
+      </div>
+      <div style="background: #ffffff; border: 1px solid #e0ddd6; border-radius: 12px; display: flex; flex-direction: column;">
+        <div style="display: flex; align-items: center; gap: 12px; padding: 11px 16px; min-height: 46px;">
+          <span style="font-size: 13px; color: #6b6f74; width: 76px;">09 Sep</span>
+          <span style="font-size: 13px; flex-grow: 1;">ΑΒ Βασιλόπουλος</span>
+          <span style="font-family: 'Space Grotesk', sans-serif; font-size: 15px; font-weight: 600;">7</span>
+        </div>
+        <div style="display: flex; align-items: center; gap: 12px; padding: 11px 16px; border-top: 1px solid #f0ede7; min-height: 46px;">
+          <span style="font-size: 13px; color: #6b6f74; width: 76px;">12 Aug</span>
+          <span style="font-size: 13px; flex-grow: 1;">ΑΒ Βασιλόπουλος</span>
+          <span style="font-family: 'Space Grotesk', sans-serif; font-size: 15px; font-weight: 600;">8</span>
+        </div>
+        <div style="display: flex; align-items: center; gap: 12px; padding: 11px 16px; border-top: 1px solid #f0ede7; min-height: 46px;">
+          <span style="font-size: 13px; color: #6b6f74; width: 76px;">03 Jul</span>
+          <span style="font-size: 13px; flex-grow: 1;">ΜΕΤΡΟ Cash &amp; Carry</span>
+          <span style="font-family: 'Space Grotesk', sans-serif; font-size: 15px; font-weight: 600;">6</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div style="padding: 12px 20px 24px;">
+    <span style="font-size: 11px; color: #a3a7ac; line-height: 1.5;">Generated 12 Sep 14:31 from the last 8 reconciled orders — today’s 4471 joins once it closes. Every forecast is kept, so accuracy can be checked against what was ordered next.</span>
+  </div>
+</div>
+</x-dc>
+</body>
+</html>
