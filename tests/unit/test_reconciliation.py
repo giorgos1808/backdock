@@ -245,3 +245,38 @@ class TestMatchScoring:
         match_label(label)
 
         assert label.match_status == "unmatched"
+
+class TestRejectedLabelsAreNotReceived:
+    def _order_with_labels(self, *statuses):
+        order = make_order("Milk 1L", "Bread")
+        for status in statuses:
+            order.labels.append(FakeLabel(product_name="Milk 1L", order=order, match_status=status, matched_order_item_id=1))
+        return order
+
+    def test_a_rejected_label_leaves_its_line_missing(self):
+        order = self._order_with_labels("rejected")
+
+        summary = reconciliation_summary(order)
+
+        assert summary["matched_items"] == 0
+        assert [item["product_name"] for item in summary["missing_items"]] == ["Milk 1L", "Bread"]
+
+    def test_an_order_whose_labels_were_all_rejected_is_not_reconciled(self):
+        order = make_order("Milk 1L")
+        order.labels.append(FakeLabel(product_name="Milk 1L", order=order, match_status="rejected", matched_order_item_id=1))
+
+        summary = reconciliation_summary(order)
+
+        assert order_status(order, summary)["label"] != "Reconciled"
+        assert summary["missing_items"]
+
+    @pytest.mark.parametrize("status", ["matched", "accepted_expired"])
+    def test_accepted_labels_still_count(self, status):
+        order = self._order_with_labels(status)
+
+        assert reconciliation_summary(order)["matched_items"] == 1
+
+    def test_a_rejected_duplicate_does_not_hide_an_accepted_one(self):
+        order = self._order_with_labels("rejected", "matched")
+
+        assert reconciliation_summary(order)["matched_items"] == 1

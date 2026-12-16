@@ -55,6 +55,12 @@ resource "azurerm_container_app" "main" {
     identity            = var.user_assigned_identity_id
   }
 
+  secret {
+    name                = "backdock-api-keys"
+    key_vault_secret_id = var.api_keys_secret_id
+    identity            = var.user_assigned_identity_id
+  }
+
   # Only present in password-auth mode (GHCR) — Managed Identity mode (ACR)
   # needs no secret at all, the registry block's identity handles auth.
   dynamic "secret" {
@@ -79,6 +85,16 @@ resource "azurerm_container_app" "main" {
       env {
         name        = "DATABASE_URL"
         secret_name = "database-url"
+      }
+      # Every route except /healthz, /readyz and /login requires one of these
+      # keys (app/auth.py). APP_ENV=production makes a missing key fail closed.
+      env {
+        name        = "BACKDOCK_API_KEYS"
+        secret_name = "backdock-api-keys"
+      }
+      env {
+        name  = "APP_ENV"
+        value = "production"
       }
       env {
         name  = "AZURE_CLIENT_ID"
@@ -142,6 +158,21 @@ resource "azurerm_container_app" "main" {
           name  = "OTEL_EXPORTER_OTLP_ENDPOINT"
           value = "http://ca-${var.name_prefix}-otel-collector.internal.${azurerm_container_app_environment.main.default_domain}"
         }
+      }
+
+      # Both probe paths are exempt from API-key auth. Without explicit
+      # probes the platform's default TCP check can't tell a booted-but-broken
+      # revision from a healthy one; /readyz also checks the database.
+      liveness_probe {
+        transport = "HTTP"
+        port      = 5000
+        path      = "/healthz"
+      }
+
+      readiness_probe {
+        transport = "HTTP"
+        port      = 5000
+        path      = "/readyz"
       }
     }
   }

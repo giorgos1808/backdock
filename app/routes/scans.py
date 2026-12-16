@@ -1,21 +1,18 @@
 from datetime import UTC, datetime
 
 from azure.core.exceptions import HttpResponseError, ResourceNotFoundError
-from flask import Blueprint, Response, current_app, jsonify, render_template, request
+from flask import Blueprint, current_app, jsonify, render_template, request
 from sqlalchemy import text
 
 from app.extensions import db
 from app.metrics import scans_processed
 from app.models import SEARCH_VECTOR_SQL, Scan, ScanReview
+from app.services.uploads import IMAGE_EXTENSIONS, UploadError, read_validated_upload, safe_file_response
 from app.services.vision import extract_summary
 
 scans_bp = Blueprint("scans", __name__)
 
-ALLOWED_EXTENSIONS = {"png", "jpg", "jpeg", "bmp", "gif"}
-
-
-def allowed_file(filename: str) -> bool:
-    return "." in filename and filename.rsplit(".", 1)[1].lower() in ALLOWED_EXTENSIONS
+ALLOWED_EXTENSIONS = IMAGE_EXTENSIONS
 
 
 @scans_bp.route("/scan", methods=["POST"])
@@ -27,21 +24,22 @@ def scan():
     if file.filename == "":
         return jsonify({"error": "No file selected"}), 400
 
-    if not allowed_file(file.filename):
-        return jsonify({"error": f"Unsupported file type. Allowed: {sorted(ALLOWED_EXTENSIONS)}"}), 400
-
-    image_bytes = file.read()
+    try:
+        image_bytes, content_type = read_validated_upload(file, ALLOWED_EXTENSIONS)
+    except UploadError as exc:
+        return jsonify({"error": str(exc)}), 400
 
     try:
         raw_result = current_app.vision_analyzer.analyze(image_bytes)
     except HttpResponseError as exc:
         scans_processed.add(1, {"outcome": "vision_error"})
-        return jsonify({"error": "Azure Image Analysis request failed", "details": str(exc)}), 502
+        current_app.logger.warning("Azure Image Analysis request failed: %s", exc)
+        return jsonify({"error": "Azure Image Analysis request failed"}), 502
 
-    blob_name, blob_url = current_app.blob_storage.upload(image_bytes, file.filename, file.mimetype)
+    blob_name, blob_url = current_app.blob_storage.upload(image_bytes, file.filename, content_type)
     summary = extract_summary(raw_result)
 
-    scan_record = Scan(source_filename=file.filename, content_type=file.mimetype, size_bytes=len(image_bytes), 
+    scan_record = Scan(source_filename=file.filename[:255], content_type=content_type, size_bytes=len(image_bytes), 
                        blob_name=blob_name, blob_url=blob_url, raw_result=raw_result, **summary)
 
     db.session.add(scan_record)
@@ -115,7 +113,7 @@ def get_scan_image(scan_id):
     except ResourceNotFoundError:
         return jsonify({"error": "Image not found in storage"}), 404
 
-    return Response(data, mimetype=content_type)
+    return safe_file_response(data, content_type, download_name=f"scan-{scan_id}")
 
 
 @scans_bp.route("/scans/labels", methods=["GET"])

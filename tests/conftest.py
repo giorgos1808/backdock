@@ -27,6 +27,11 @@ os.environ.setdefault("AZURE_VISION_KEY", "placeholder-key")
 os.environ.setdefault("AZURE_DOCUMENT_INTELLIGENCE_ENDPOINT", "https://placeholder.cognitiveservices.azure.com/")
 os.environ.setdefault("AZURE_DOCUMENT_INTELLIGENCE_KEY", "placeholder-key")
 os.environ.setdefault("AZURE_STORAGE_CONNECTION_STRING", "DefaultEndpointsProtocol=https;AccountName=placeholder;AccountKey=cGxhY2Vob2xkZXI=;EndpointSuffix=core.windows.net")
+os.environ.setdefault("APP_ENV", "test")
+os.environ.setdefault("BACKDOCK_API_KEYS", "test-api-key")
+
+# The key the shared `client` fixture authenticates with.
+TEST_API_KEY = os.environ["BACKDOCK_API_KEYS"].split(",")[0].strip()
 
 
 @pytest.fixture(scope="session")
@@ -46,4 +51,13 @@ def app():
 
 @pytest.fixture
 def client(app):
+    """A client that authenticates every request with an API key header —
+    every route except the probes and /login requires one (app/auth.py)."""
+    test_client = app.test_client()
+    test_client.environ_base["HTTP_X_API_KEY"] = TEST_API_KEY
+    return test_client
+
+
+@pytest.fixture
+def anonymous_client(app):
     return app.test_client()

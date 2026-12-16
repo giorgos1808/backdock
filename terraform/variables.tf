@@ -83,6 +83,13 @@ check "acr_dependent_features_require_acr" {
   }
 }
 
+variable "app_api_keys" {
+  description = "Comma-separated API key(s) the app accepts (BACKDOCK_API_KEYS). Leave null to have Terraform generate one 40-character key; either way it is stored in Key Vault as backdock-api-keys and injected into the Container App as a Key Vault secret reference."
+  type        = string
+  default     = null
+  sensitive   = true
+}
+
 variable "postgres_administrator_login" {
   type    = string
   default = "crmadmin"

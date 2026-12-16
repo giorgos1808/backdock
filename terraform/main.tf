@@ -110,6 +110,15 @@ resource "random_password" "grafana_admin" {
   override_special = "-_="
 }
 
+# API key(s) the app requires on every request (app/auth.py). Generated here
+# unless app_api_keys is set, so a fresh deployment is never left open, and
+# stored in Key Vault like every other secret. Read it back with:
+#   az keyvault secret show --vault-name <vault> --name backdock-api-keys --query value -o tsv
+resource "random_password" "app_api_key" {
+  length  = 40
+  special = false
+}
+
 module "keyvault" {
   source = "./modules/keyvault"
 
@@ -133,6 +142,9 @@ module "keyvault" {
     # server admin login rather than a dedicated role.
     "postgres-admin-password" = module.postgres.administrator_password
     "grafana-admin-password"  = random_password.grafana_admin.result
+    # Comma-separated list, so a key can be rotated without downtime: add the
+    # new one, roll out, then drop the old one.
+    "backdock-api-keys" = coalesce(var.app_api_keys, random_password.app_api_key.result)
     # Empty/unused when use_acr is true — always present rather than
     # conditionally included so referencing it elsewhere never depends on
     # which registry mode is active.
@@ -246,6 +258,7 @@ module "container_app" {
   min_replicas                     = var.container_min_replicas
   max_replicas                     = var.container_max_replicas
   database_url_secret_id           = module.keyvault.secret_versionless_ids["database-url"]
+  api_keys_secret_id               = module.keyvault.secret_versionless_ids["backdock-api-keys"]
   vision_endpoint                  = module.cognitive.vision_endpoint
   document_intelligence_endpoint   = module.cognitive.document_intelligence_endpoint
   storage_account_blob_endpoint    = module.storage.primary_blob_endpoint

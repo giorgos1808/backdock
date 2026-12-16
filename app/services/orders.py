@@ -7,6 +7,7 @@ from app.metrics import orders_processed
 from app.models import OrderItem, SupplierOrder
 from app.services.document_intelligence import extract_order_summary
 from app.services.products import resolve_product
+from app.services.uploads import ORDER_EXTENSIONS, read_validated_upload
 
 
 def _parse_order_date(value):
@@ -26,14 +27,16 @@ def create_order_from_upload(file) -> SupplierOrder:
     UIs go through identical extraction/persistence — extracted from the
     former (see git history) rather than duplicated for v2.
 
-    Raises azure.core.exceptions.HttpResponseError if the Document
-    Intelligence call fails; callers translate that into whatever HTTP
-    response fits their route.
+    Raises app.services.uploads.UploadError (before any Azure call) if the
+    file isn't an allowed, genuine PNG/JPEG/PDF, and
+    azure.core.exceptions.HttpResponseError if the Document Intelligence call
+    fails; callers translate those into whatever HTTP response fits their
+    route.
     """
-    document_bytes = file.read()
+    document_bytes, content_type = read_validated_upload(file, ORDER_EXTENSIONS)
     raw_result = current_app.document_intelligence.analyze_invoice(document_bytes)
 
-    blob_name, blob_url = current_app.order_blob_storage.upload(document_bytes, file.filename, file.mimetype)
+    blob_name, blob_url = current_app.order_blob_storage.upload(document_bytes, file.filename, content_type)
     summary = extract_order_summary(raw_result)
 
     order = SupplierOrder(

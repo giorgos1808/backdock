@@ -32,6 +32,11 @@
         <a href="{{ url_for('pages.gallery') }}" {% if request.endpoint == 'pages.gallery' %}aria-current="page"{% endif %}>Gallery</a>
         <a href="{{ url_for('scans.scan_labels') }}" {% if request.endpoint and request.endpoint.startswith('scans.') %}aria-current="page"{% endif %}>Image tags</a>
         <a href="{{ url_for('products.forecasts_page') }}" {% if request.endpoint and request.endpoint.startswith('products.') %}aria-current="page"{% endif %}>Forecasts</a>
+        {% if session.get('auth_key_fingerprint') %}
+        <form method="post" action="{{ url_for('auth.logout') }}" style="display: inline;">
+          <button type="submit" class="theme-toggle" aria-label="Sign out">Sign out</button>
+        </form>
+        {% endif %}
         <button type="button" class="theme-toggle" id="theme-toggle" aria-label="Toggle dark theme">
           <span class="theme-toggle__icon theme-toggle__icon--sun">&#9728;</span>
           <span class="theme-toggle__icon theme-toggle__icon--moon">&#9789;</span>

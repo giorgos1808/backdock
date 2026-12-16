@@ -1,19 +1,22 @@
 from azure.core.exceptions import HttpResponseError, ResourceNotFoundError
-from flask import Blueprint, Response, abort, current_app, jsonify, render_template, request
+from flask import Blueprint, abort, current_app, jsonify, render_template, request
 
 from app.extensions import db
 from app.metrics import orders_processed
 from app.models import SupplierOrder
 from app.services.orders import create_order_from_upload
 from app.services.reconciliation import order_status, reconciliation_summary
+from app.services.uploads import (
+    ORDER_EXTENSIONS,
+    UploadError,
+    allowed_file,
+    safe_file_response,
+    unsupported_type_message,
+)
 
 orders_bp = Blueprint("orders", __name__, url_prefix="/orders")
 
-ALLOWED_EXTENSIONS = {"png", "jpg", "jpeg", "pdf"}
-
-
-def allowed_file(filename: str) -> bool:
-    return "." in filename and filename.rsplit(".", 1)[1].lower() in ALLOWED_EXTENSIONS
+ALLOWED_EXTENSIONS = ORDER_EXTENSIONS
 
 
 def _wants_json() -> bool:
@@ -32,14 +35,17 @@ def scan_order():
     if file.filename == "":
         return jsonify({"error": "No file selected"}), 400
 
-    if not allowed_file(file.filename):
-        return jsonify({"error": f"Unsupported file type. Allowed: {sorted(ALLOWED_EXTENSIONS)}"}), 400
+    if not allowed_file(file.filename, ALLOWED_EXTENSIONS):
+        return jsonify({"error": unsupported_type_message(ALLOWED_EXTENSIONS)}), 400
 
     try:
         order = create_order_from_upload(file)
+    except UploadError as exc:
+        return jsonify({"error": str(exc)}), 400
     except HttpResponseError as exc:
         orders_processed.add(1, {"outcome": "document_intelligence_error"})
-        return jsonify({"error": "Azure Document Intelligence request failed", "details": str(exc)}), 502
+        current_app.logger.warning("Azure Document Intelligence request failed: %s", exc)
+        return jsonify({"error": "Azure Document Intelligence request failed"}), 502
 
     response = order.to_dict()
 
@@ -104,4 +110,4 @@ def get_order_document(order_id):
     except ResourceNotFoundError:
         return jsonify({"error": "Document not found in storage"}), 404
 
-    return Response(data, mimetype=content_type)
+    return safe_file_response(data, content_type, download_name=f"order-{order_id}")

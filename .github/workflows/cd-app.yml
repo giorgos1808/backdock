@@ -150,14 +150,14 @@ jobs:
             --resource-group "${{ vars.RESOURCE_GROUP_NAME }}" \
             --query properties.configuration.ingress.fqdn -o tsv)
 
-          echo "Probing https://$fqdn/ ..."
+          echo "Probing https://$fqdn/readyz ..."
 
-          # The app has no /healthz yet, so this probes the homepage — which
-          # does hit the database, so it is a genuine readiness signal, just a
-          # heavier one than it should be. Point this at /healthz once that
-          # route exists (docs/runbook.md#known-gaps).
+          # /readyz is exempt from API-key auth and runs SELECT 1, so a 200
+          # means the new revision is up and can reach Postgres. Every other
+          # route answers 401/302 without a key, so "/" is no longer a usable
+          # health signal.
           for attempt in $(seq 1 10); do
-            code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 "https://$fqdn/" || echo 000)
+            code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 "https://$fqdn/readyz" || echo 000)
             echo "attempt $attempt: HTTP $code"
             if [ "$code" = "200" ]; then
               echo "New revision is serving."

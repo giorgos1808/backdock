@@ -72,11 +72,11 @@ environment variables to set and where each one comes from.
 4. **Smoke-test the new revision** before calling the deploy done, and
    fail the job (leaving the previous revision serving) if it doesn't come up.
 
-> **Still outstanding:** there is no `/healthz` or `/readyz` route, so step 4
-> probes the homepage instead. That does hit the database, so it's a real
-> readiness signal — just a heavier one than it should be, and Container Apps
-> still has no probe of its own to tell a booted-but-broken revision from a
-> healthy one. See [runbook.md](runbook.md#known-gaps).
+> Step 4 probes `/readyz`, which needs no API key and runs `SELECT 1`
+> against Postgres. The Container App also has a liveness probe on
+> `/healthz` and a readiness probe on `/readyz`
+> (`terraform/modules/container_app`), so a revision that can't reach the
+> database gets no traffic.
 
 ## Production considerations
 

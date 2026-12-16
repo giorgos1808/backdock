@@ -6,6 +6,7 @@ from app.models import ProductLabel
 from app.services.document_intelligence import extract_label_fields
 from app.services.products import resolve_product
 from app.services.reconciliation import match_label
+from app.services.uploads import IMAGE_EXTENSIONS, read_validated_upload
 
 
 def create_label_from_upload(order, file) -> ProductLabel:
@@ -17,14 +18,16 @@ def create_label_from_upload(order, file) -> ProductLabel:
     app/services/orders.py for why this was extracted rather than
     duplicated.
 
-    Raises azure.core.exceptions.HttpResponseError if the Document
-    Intelligence call fails; callers translate that into whatever HTTP
-    response fits their route.
+    Raises app.services.uploads.UploadError (before any Azure call) if the
+    file isn't an allowed, genuine image, and
+    azure.core.exceptions.HttpResponseError if the Document Intelligence call
+    fails; callers translate those into whatever HTTP response fits their
+    route.
     """
-    image_bytes = file.read()
+    image_bytes, content_type = read_validated_upload(file, IMAGE_EXTENSIONS)
     raw_result = current_app.document_intelligence.analyze_label(image_bytes)
 
-    blob_name, blob_url = current_app.label_blob_storage.upload(image_bytes, file.filename, file.mimetype)
+    blob_name, blob_url = current_app.label_blob_storage.upload(image_bytes, file.filename, content_type)
     fields = extract_label_fields(raw_result)
     product = resolve_product(fields["product_name"])
 

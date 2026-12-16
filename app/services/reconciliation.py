@@ -77,8 +77,17 @@ def match_label(label) -> None:
     label_matches.add(1, {"status": label.match_status})
 
 
+# A rejected label keeps its matched_order_item_id (it records what the goods
+# were), but rejected goods were sent back, so they don't count as received.
+NOT_RECEIVED_STATUSES = {"rejected"}
+
+
 def reconciliation_summary(order) -> dict:
-    matched_item_ids = {label.matched_order_item_id for label in order.labels if label.matched_order_item_id}
+    matched_item_ids = {
+        label.matched_order_item_id
+        for label in order.labels
+        if label.matched_order_item_id and label.match_status not in NOT_RECEIVED_STATUSES
+    }
     missing_items = [item for item in order.items if item.id not in matched_item_ids]
     problem_labels = [label for label in order.labels if label.match_status not in RESOLVED_STATUSES]
 

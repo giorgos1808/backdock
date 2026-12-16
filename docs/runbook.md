@@ -126,11 +126,11 @@ reached GitHub was captured.
 Things that will make an incident worse than it needs to be, roughly in
 priority order:
 
-- **No `/healthz` or `/readyz` route.** Container Apps can't distinguish a
-  booted-but-broken revision from a healthy one, so a revision that starts
-  but can't reach Postgres will still be given traffic, and the deploy
-  pipeline has nothing to smoke-test. This is the single highest-value fix
-  outstanding.
+- **Shared API key, not per-user sign-in.** Every route except `/healthz`,
+  `/readyz` and `/login` needs a key from `BACKDOCK_API_KEYS` (Key Vault
+  secret `backdock-api-keys`). To rotate: set the secret to `old,new`,
+  restart the revision, move clients to the new key, then set it to `new`
+  and restart again. There is no per-user audit trail.
 - **No alerting.** Grafana has the data but nothing pages on it. Container
   Apps availability and the `crm.*` error counters are the obvious first
   alert rules.

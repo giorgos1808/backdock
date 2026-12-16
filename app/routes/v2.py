@@ -1,6 +1,8 @@
+import math
 import statistics
 import uuid
 from collections import Counter
+from collections.abc import Mapping
 from datetime import UTC, date, datetime, timedelta
 from itertools import chain
 
@@ -20,6 +22,7 @@ from app.services.forecasting import (
 from app.services.labels import create_label_from_upload
 from app.services.orders import create_order_from_upload
 from app.services.reconciliation import MATCH_THRESHOLD, order_status, reconciliation_summary
+from app.services.uploads import UploadError
 
 CONFIDENCE_FLAG_THRESHOLD = 0.80
 
@@ -258,7 +261,9 @@ def resolve_exception(order_id, label_id):
         return jsonify({"error": "Label not found"}), 404
 
     payload = request.get_json(silent=True) if request.is_json else request.form
-    action = (payload or {}).get("action")
+    if not isinstance(payload, Mapping):
+        payload = {}
+    action = payload.get("action")
     if action not in RESOLVE_ACTIONS:
         return jsonify({"error": f"'action' must be one of {sorted(RESOLVE_ACTIONS)}"}), 400
 
@@ -272,7 +277,7 @@ def resolve_exception(order_id, label_id):
         label.match_status = "accepted_expired"
     elif action == "reassign":
         try:
-            item_id = uuid.UUID(str((payload or {}).get("order_item_id")))
+            item_id = uuid.UUID(str(payload.get("order_item_id")))
         except ValueError:
             item_id = None
         item = db.session.get(OrderItem, item_id) if item_id else None
@@ -333,6 +338,8 @@ def upload_order():
 
     try:
         order = create_order_from_upload(file)
+    except UploadError as exc:
+        abort(400, description=str(exc))
     except HttpResponseError:
         abort(502)
 
@@ -391,6 +398,8 @@ def upload_label(order_id):
 
     try:
         label = create_label_from_upload(order, file)
+    except UploadError as exc:
+        abort(400, description=str(exc))
     except HttpResponseError:
         abort(502)
 
@@ -420,8 +429,15 @@ def accept_label(order_id, label_id):
     if label is None or label.order_id != order_id:
         abort(404)
 
-    quantity = request.form.get("received_quantity", type=float)
-    if quantity is not None:
+    raw_quantity = request.form.get("received_quantity", "").strip()
+    if raw_quantity:
+        try:
+            quantity = float(raw_quantity)
+        except ValueError:
+            abort(400, description="received_quantity must be a number")
+        # ProductLabel.received_quantity is Numeric(12, 3): finite, < 10^9.
+        if not math.isfinite(quantity) or quantity < 0 or quantity >= 1e9:
+            abort(400, description="received_quantity must be a finite number between 0 and 999,999,999")
         label.received_quantity = quantity
     db.session.commit()
 
@@ -783,6 +799,8 @@ def order_scan_desktop():
 
     try:
         order = create_order_from_upload(file)
+    except UploadError as exc:
+        abort(400, description=str(exc))
     except HttpResponseError:
         abort(502)
 
