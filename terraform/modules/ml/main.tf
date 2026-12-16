@@ -131,6 +131,14 @@ resource "azurerm_subnet" "ml_compute" {
   address_prefixes     = var.compute_subnet_prefix
 }
 
+resource "azurerm_subnet_nat_gateway_association" "ml_compute" {
+  count     = var.associate_nat_gateway ? 1 : 0
+  subnet_id = azurerm_subnet.ml_compute.id
+  # The dummy ID is not applied: count is 0 whenever associate_nat_gateway
+  # is false, and a null ID would fail the string type check anyway.
+  nat_gateway_id = var.associate_nat_gateway ? var.nat_gateway_id : "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/unused/providers/Microsoft.Network/natGateways/unused"
+}
+
 resource "azurerm_machine_learning_compute_cluster" "main" {
   name                          = "cpu-cluster"
   location                      = var.location
@@ -157,4 +165,6 @@ resource "azurerm_machine_learning_compute_cluster" "main" {
   }
 
   tags = var.tags
+
+  depends_on = [azurerm_subnet_nat_gateway_association.ml_compute]
 }

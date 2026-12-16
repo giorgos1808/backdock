@@ -1,11 +1,17 @@
 environment = "dev"
 location    = "swedencentral"
 
-# Minimal always-on architecture (cost-report-v3 "Option A"): no VNet-injected
-# Postgres, no private endpoints, no ACR — public endpoints gated by firewall
-# rules instead. Add your public IP (e.g. `curl ifconfig.me`) here; this list
-# is both the Terraform-apply allowlist and the runtime firewall allowlist for
-# Postgres/Storage/Key Vault/Cognitive.
+# Minimal architecture (cost-report-v3 "Option A"): no VNet-injected Postgres,
+# no private endpoints on Storage or Cognitive Services, no ACR. The Container
+# Apps subnet gets a NAT gateway (enable_container_apps_nat_gateway, default
+# true) and that one IP is allowlisted on the public firewalls — the app's
+# outbound IPs are not stable without it. Key Vault keeps a private endpoint
+# even here: its firewall is Deny, and Container Apps secret references are
+# not a trusted service. Add your public IP (curl ifconfig.me) to
+# management_ip_allowlist before apply; that list is the operator path, not
+# the app's. See docs/verification/medium-infra-checklist.md for the cost
+# (NAT gateway + the Key Vault private endpoint) and for purge protection,
+# which this apply turns on and which cannot be turned off.
 
 postgres_sku_name   = "B_Standard_B1ms"
 postgres_storage_mb = 32768

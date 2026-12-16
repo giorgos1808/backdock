@@ -44,6 +44,24 @@ variable "allowed_public_ips" {
   default     = []
 }
 
+variable "create_nat_gateway_rule" {
+  description = "Add a firewall rule for nat_gateway_ip. A bool, not a test of the IP, because the address is unknown until the public IP exists and for_each/count cannot depend on it."
+  type        = bool
+  default     = false
+}
+
+variable "nat_gateway_ip" {
+  description = "Container Apps NAT gateway public IP. May be unknown at plan time. Ignored unless create_nat_gateway_rule is true."
+  type        = string
+  default     = null
+}
+
+variable "allow_azure_services" {
+  description = "When the server is public, add the 0.0.0.0 firewall rule Azure treats as \"allow Azure services\". Any Azure tenant that has the password can attempt a connection. Does not help Storage or Cognitive Services. Ignored when the server is VNet-injected. Prefer allowlisting the Container Apps NAT IP via allowed_public_ips."
+  type        = bool
+  default     = false
+}
+
 variable "administrator_login" {
   type = string
 }

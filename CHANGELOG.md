@@ -7,6 +7,11 @@ Notable changes to this project. Format loosely follows
 
 ### Added
 
+- `docs/verification/medium-infra-checklist.md`: the `az` and Terraform
+  commands to run on a dev deployment before and after the Key Vault firewall,
+  purge protection, NAT gateway and role changes, including what is
+  irreversible.
+
 - `LOCAL_FORECAST_MODEL_PATH`: score with a model on disk instead of one from
   the Azure ML registry, so the ML path can be exercised without a workspace.
   Forecasts made this way are recorded as `ml:local` rather than `ml:<version>`,
@@ -42,6 +47,27 @@ Notable changes to this project. Format loosely follows
 - `CONTRIBUTING.md`, `SECURITY.md`, and `docs/runbook.md`.
 
 ### Changed
+
+- Key Vault purge protection is on, and the firewall default is Deny in every
+  environment, including dev. The private endpoint stays even when
+  `enable_private_networking` is false, because Container Apps secret
+  references are not covered by the trusted-services bypass. `terraform
+  destroy` soft-deletes the vault and cannot purge it. See
+  `terraform/README.md`.
+- With private networking off, a NAT gateway on the Container Apps subnet is
+  allowlisted on Postgres, Storage, Vision and Document Intelligence.
+  `postgres_allow_azure_services` (default false) is the coarser opt-in that
+  only affects Postgres.
+- The Azure ML workspace identity no longer has Key Vault Administrator. It
+  gets a custom role for secret get/list/set/delete/recover/backup/restore,
+  without purge. It can still read every secret in the shared vault; a
+  separate vault would recreate the workspace. The training identity is Key
+  Vault Secrets User on `database-url` only.
+- The CI/CD identity is no longer Contributor on the resource group. It can
+  update the Container App and run the migration job (what `cd-app.yml`
+  does), and submit ML jobs when `enable_ml` is on. Set
+  `cicd_grant_resource_group_contributor = true` only if `terraform-apply.yml`
+  should keep changing other resources as that identity.
 
 - Both fuzzy matchers now use `rapidfuzz.fuzz.WRatio` with a shared processor
   (`app/services/text.match_key`) instead of `token_set_ratio` with

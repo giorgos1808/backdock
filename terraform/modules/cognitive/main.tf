@@ -7,6 +7,10 @@ resource "azurerm_cognitive_account" "vision" {
   custom_subdomain_name         = "cog-${var.name_prefix}-vision-${var.name_suffix}"
   public_network_access_enabled = true
 
+  # bypass is not set: the provider only accepts it for OpenAI, AIServices
+  # and TextAnalytics, and ComputerVision returns NetworkAclsBypassNotSupported.
+  # Container Apps would not be covered even if it were — same trusted-service
+  # gap as Storage. Public-networking mode allowlists the NAT IP instead.
   network_acls {
     default_action = "Deny"
     ip_rules       = var.management_ip_allowlist
@@ -45,6 +49,8 @@ resource "azurerm_cognitive_account" "document_intelligence" {
   custom_subdomain_name         = "cog-${var.name_prefix}-docintel-${var.name_suffix}"
   public_network_access_enabled = true
 
+  # Same constraint as the Vision account above: FormRecognizer cannot set
+  # network_acls.bypass, and the app's calls are not a trusted service.
   network_acls {
     default_action = "Deny"
     ip_rules       = var.management_ip_allowlist

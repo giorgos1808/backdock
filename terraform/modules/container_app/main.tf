@@ -198,9 +198,9 @@ resource "azurerm_container_app" "main" {
 # --- Schema migrations ------------------------------------------------------
 #
 # A manually-triggered Container Apps Job that runs `flask db upgrade` on the
-# same image the app runs, inside the same environment and therefore inside
-# the same VNet. This exists because Postgres has no public endpoint: a GitHub
-# runner cannot reach it, so migrations have to be executed by something
+# same image the app runs, inside the same environment. A GitHub-hosted runner
+# is not on the Postgres firewall (and in private-networking mode there is no
+# public endpoint at all), so migrations have to be executed by something
 # already on the inside.
 #
 # The deploy pipeline starts this job and waits for it to succeed before

@@ -79,6 +79,43 @@ resource "azurerm_private_dns_zone" "zones" {
   tags                = var.tags
 }
 
+# Public-networking mode has no private endpoint for Storage, Cognitive or
+# Postgres, and a Container Apps environment without a NAT gateway egresses
+# from dynamic IPs that can't be allowlisted. One Standard NAT gateway gives
+# the delegated subnet a single public IP. Private-endpoint traffic stays on
+# the VNet and does not go through this.
+resource "azurerm_public_ip" "nat" {
+  count               = var.create_nat_gateway ? 1 : 0
+  name                = "pip-${var.name_prefix}-cae"
+  resource_group_name = var.resource_group_name
+  location            = var.location
+  allocation_method   = "Static"
+  sku                 = "Standard"
+  tags                = var.tags
+}
+
+resource "azurerm_nat_gateway" "container_apps" {
+  count                   = var.create_nat_gateway ? 1 : 0
+  name                    = "nat-${var.name_prefix}-cae"
+  resource_group_name     = var.resource_group_name
+  location                = var.location
+  sku_name                = "Standard"
+  idle_timeout_in_minutes = 4
+  tags                    = var.tags
+}
+
+resource "azurerm_nat_gateway_public_ip_association" "container_apps" {
+  count                = var.create_nat_gateway ? 1 : 0
+  nat_gateway_id       = azurerm_nat_gateway.container_apps[0].id
+  public_ip_address_id = azurerm_public_ip.nat[0].id
+}
+
+resource "azurerm_subnet_nat_gateway_association" "container_apps" {
+  count          = var.create_nat_gateway ? 1 : 0
+  subnet_id      = azurerm_subnet.container_apps.id
+  nat_gateway_id = azurerm_nat_gateway.container_apps[0].id
+}
+
 resource "azurerm_private_dns_zone_virtual_network_link" "zones" {
   for_each              = local.dns_zones
   name                  = "link-${each.key}"
