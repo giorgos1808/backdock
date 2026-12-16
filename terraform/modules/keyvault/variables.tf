@@ -29,7 +29,7 @@ variable "deployer_object_id" {
 }
 
 variable "create_private_endpoint" {
-  description = "false skips the private endpoint entirely, relying only on the firewall (network_acls, always on regardless of this flag) — used by the minimal/low-cost setup."
+  description = "Private endpoint the Container Apps control plane uses to resolve managed-identity secret references. The firewall is Deny either way (network_acls). false is not a working configuration for this stack: Microsoft.App is not a trusted service, and there is no stable public IP to allowlist for the control plane. Root always passes true."
   type        = bool
   default     = true
 }

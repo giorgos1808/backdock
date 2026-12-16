@@ -50,25 +50,38 @@ environment variables to set and where each one comes from.
 
 ## How a deploy works
 
-1. **Build both images in ACR**, not on the runner (`az acr build`). There's
-   no local Docker daemon needed and no network path required from a GitHub
-   runner to a private registry. One Dockerfile, two targets:
-   `backdock-web` (serves traffic, and runs migrations) and
-   `backdock-forecaster` (the batch job). Both get the same commit SHA tag, so
-   a commit is one deployable set. The forecaster is built even when the
-   scheduled job is disabled, so a change that breaks only its dependency set
-   fails at build time rather than weeks later on a scheduled run.
+`cd-app.yml` is the workflow. It authenticates with the CI/CD managed
+identity, which is **not** Contributor on the resource group: Terraform
+grants a custom role (`backdock-cd-<prefix>`) that can update the Container
+App and update/start the migration job, and nothing else those commands
+need. `terraform-apply.yml` uses the same identity and cannot change other
+resources unless `cicd_grant_resource_group_contributor` is set.
+`ml-train.yml` needs AzureML Data Scientist, granted only when `enable_ml`
+is on. Confirming a deploy still works after that narrowing is part of
+[verification/medium-infra-checklist.md](verification/medium-infra-checklist.md).
+
+1. **Build both images on the runner and push them to GHCR**, tagged only by
+   commit SHA. One Dockerfile, two targets: `backdock-web` (serves traffic,
+   and runs migrations) and `backdock-forecaster` (the batch job). Both get
+   the same SHA, so a commit is one deployable set. The forecaster is built
+   even when the scheduled job is disabled, so a change that breaks only its
+   dependency set fails at build time rather than weeks later on a scheduled
+   run. Terraform can still provision ACR (`use_acr`, the default outside
+   dev); this workflow does not push to it.
 2. **Run migrations as a separate step**, before the new revision goes
-   live. A GitHub runner can't reach Postgres (VNet-injected, no public
-   endpoint), so this runs as a **Container Apps Job** — `caj-<prefix>-migrate`,
-   defined in `terraform/modules/container_app` — on the image just built and
-   inside the same environment. The workflow points the job at the new image,
-   starts it, and polls to completion. A failed migration fails the deploy
-   while the previous revision keeps serving, instead of crash-looping every
-   new container.
-3. **Deploy the new revision by immutable SHA tag** (`backdock:<github.sha>`),
-   never by `:latest`. A mutable tag makes it impossible to say afterwards
-   what a given revision actually contained.
+   live. A GitHub runner is not on the Postgres firewall — in private
+   networking there is no public endpoint at all; in dev the public endpoint
+   allowlists the Container Apps NAT IP and `management_ip_allowlist`, not
+   the runner — so this runs as a **Container Apps Job**,
+   `caj-<prefix>-migrate`, defined in `terraform/modules/container_app`, on
+   the image just built and inside the same environment. The workflow points
+   the job at the new image, starts it, and polls to completion. A failed
+   migration fails the deploy while the previous revision keeps serving,
+   instead of crash-looping every new container.
+3. **Deploy the new revision by immutable SHA tag**, never by `:latest`. A
+   mutable tag makes it impossible to say afterwards what a given revision
+   actually contained. The image reference is
+   `ghcr.io/<owner>/backdock-web:<github.sha>`.
 4. **Smoke-test the new revision** before calling the deploy done, and
    fail the job (leaving the previous revision serving) if it doesn't come up.
 
@@ -76,7 +89,36 @@ environment variables to set and where each one comes from.
 > against Postgres. The Container App also has a liveness probe on
 > `/healthz` and a readiness probe on `/readyz`
 > (`terraform/modules/container_app`), so a revision that can't reach the
-> database gets no traffic.
+> database gets no traffic. `/readyz` does not prove Storage, Document
+> Intelligence or Vision; the checklist has requests that do.
+
+## How the app reaches its dependencies
+
+Private networking (the default, and what `prod.tfvars` leaves on) puts
+Postgres inside the VNet and Storage, Cognitive Services and Key Vault
+behind private endpoints. Dev (`enable_private_networking = false`) does
+not, except for Key Vault.
+
+Key Vault's firewall is **Deny** in every environment, with purge protection
+**on**. Purge protection cannot be disabled later, and `terraform destroy`
+soft-deletes the vault for the retention window (90 days unless that was
+changed outside Terraform) instead of purging it. Container Apps loads
+`DATABASE_URL`, `BACKDOCK_API_KEYS` and, on GHCR, the registry password as
+Key Vault references. That fetch is done by the Container Apps control
+plane. `Microsoft.App` is not a trusted service, so `bypass = AzureServices`
+does not let it through, and the replica's outbound IP is not the source
+either. The vault's private endpoint is the path that works, including in
+dev, which is why that endpoint is created even when the others are not.
+If a new revision fails with a Key Vault firewall error, the mitigation is
+in the checklist — reopening the firewall is in-place; turning purge
+protection off is not possible.
+
+In dev, Postgres, Storage, Vision and Document Intelligence are reached on
+their public endpoints from a NAT gateway on the Container Apps subnet.
+That IP is allowlisted. Storage's trusted-services bypass does not include
+Container Apps. Vision and Document Intelligence cannot set a bypass
+(`ComputerVision` and `FormRecognizer` reject it). The NAT gateway is the
+cost of this mode; see the checklist before applying it.
 
 ## Production considerations
 
@@ -115,3 +157,4 @@ environment variables to set and where each one comes from.
 
 - [runbook.md](runbook.md) — what to do when a deploy goes wrong
 - [../terraform/README.md](../terraform/README.md) — provisioning the infrastructure
+- [verification/medium-infra-checklist.md](verification/medium-infra-checklist.md) — what to confirm on the dev deployment before and after the firewall and role changes

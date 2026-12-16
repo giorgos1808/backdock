@@ -65,6 +65,11 @@ output "ml_training_identity_client_id" {
   value       = var.enable_ml ? azurerm_user_assigned_identity.ml_training[0].client_id : null
 }
 
+output "container_apps_outbound_ip" {
+  description = "Static outbound IP allowlisted on Postgres, Storage, Cognitive Services and Key Vault when the NAT gateway is on. Null when private networking is on."
+  value       = module.networking.nat_gateway_public_ip
+}
+
 output "migration_job_name" {
   description = "Container Apps Job that applies schema migrations. Set this as the MIGRATION_JOB_NAME environment variable in the GitHub Environment — see .github/workflows/cd-app.yml."
   value       = module.container_app.migration_job_name

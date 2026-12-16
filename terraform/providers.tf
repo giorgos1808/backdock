@@ -43,7 +43,11 @@ provider "azurerm" {
       prevent_deletion_if_contains_resources = true
     }
     key_vault {
-      purge_soft_delete_on_destroy    = true
+      # Purge protection is on (modules/keyvault), and Azure rejects a purge
+      # while it is. true here makes `terraform destroy` fail on the vault
+      # after everything else is gone. A later apply with the same name
+      # recovers the soft-deleted vault instead of colliding with it.
+      purge_soft_delete_on_destroy    = false
       recover_soft_deleted_key_vaults = true
     }
   }
