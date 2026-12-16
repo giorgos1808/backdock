@@ -30,10 +30,12 @@ jobs:
           cache: pip
           cache-dependency-path: ml/requirements.txt
 
+      # python-dotenv is test-only here: the shared tests/conftest.py imports
+      # it, but nothing under ml/ does, so it isn't in ml/requirements.txt.
       - name: Install dependencies
         run: |
           pip install -r ml/requirements.txt
-          pip install "pytest>=8.3,<9.0" "ruff>=0.7,<1.0"
+          pip install "pytest>=8.3,<9.0" "ruff>=0.7,<1.0" "python-dotenv>=1.0,<2.0"
 
       - name: Lint
         run: ruff check --output-format=github ml/
