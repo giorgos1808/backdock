@@ -84,21 +84,43 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # The AZURE_* variables live on the GitHub Environment, which a job-level
+      # `if` can't see (it's evaluated before the environment is attached), so
+      # the check is a step. Until the Environment is set up (terraform/README.md),
+      # the plan is skipped with a notice instead of failing every run.
+      - name: Check Azure configuration
+        id: azure
+        env:
+          AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+          AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+          AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+        run: |
+          if [ -n "$AZURE_CLIENT_ID" ] && [ -n "$AZURE_TENANT_ID" ] && [ -n "$AZURE_SUBSCRIPTION_ID" ]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Skipping terraform plan: AZURE_CLIENT_ID/AZURE_TENANT_ID/AZURE_SUBSCRIPTION_ID are not set on the '${{ matrix.env }}' GitHub Environment. See terraform/README.md."
+          fi
+
       - uses: azure/login@v2
+        if: steps.azure.outputs.configured == 'true'
         with:
           client-id: ${{ vars.AZURE_CLIENT_ID }}
           tenant-id: ${{ vars.AZURE_TENANT_ID }}
           subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
 
       - uses: hashicorp/setup-terraform@v3
+        if: steps.azure.outputs.configured == 'true'
         with:
           terraform_version: ${{ env.TF_VERSION }}
 
       - name: Init
+        if: steps.azure.outputs.configured == 'true'
         run: terraform -chdir=terraform init -backend-config=backend-configs/${{ matrix.env }}.hcl
 
       - name: Plan
         id: plan
+        if: steps.azure.outputs.configured == 'true'
         # -no-color so the output is readable in the PR comment; -detailed-exitcode
         # would fail the job on any drift, which isn't what we want here —
         # a plan with changes is the normal case on a PR.
@@ -108,7 +130,7 @@ jobs:
             -no-color -input=false -out=tfplan | tee plan.txt
 
       - name: Post plan to the pull request
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' && steps.azure.outputs.configured == 'true'
         uses: actions/github-script@v7
         env:
           TF_ENV: ${{ matrix.env }}
