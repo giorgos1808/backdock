@@ -6,6 +6,7 @@ from azure.ai.documentintelligence import DocumentIntelligenceClient
 from azure.ai.documentintelligence.models import AnalyzeDocumentRequest, DocumentAnalysisFeature
 from azure.core.credentials import AzureKeyCredential
 from azure.identity import DefaultAzureCredential
+
 from app.services.text import fold_accents as _fold
 
 EXPIRY_KEYWORDS = re.compile(
@@ -15,7 +16,7 @@ EXPIRY_KEYWORDS = re.compile(
 
 EXPIRY_LOOKAHEAD_LINES = 4
 
-EXPIRY_KEYWORDS = re.compile(
+LOT_PATTERN = re.compile(
     r"\b(?:lot|batch|παρτιδα[σς]?|παρτ)\b[\s.:#-]*"
     r"(?:(?:n(?:o|r|um(?:ber)?)?|νο|αρ(?:ιθ(?:μος)?)?)\b[\s.:#-]*)?"
     r"([A-Za-z0-9][A-Za-z0-9\-]{2,})",
@@ -143,7 +144,7 @@ def _find_lot_number(text: str):
     Matched against the accent-folded text but sliced out of the original, so
     a Greek keyword is recognised without the returned value being altered.
     """
-    match = EXPIRY_KEYWORDS.search(_fold(text))
+    match = LOT_PATTERN.search(_fold(text))
     return text[match.start(1) : match.end(1)] if match else None
 
 
