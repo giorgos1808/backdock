@@ -45,7 +45,11 @@
      -d '{"product_name": "...", "expiration_date": "2027-01-01", "lot_number": "..."}'
    ```
 
-   Correcting a field re-runs matching immediately.
+   Correcting a field re-runs matching immediately, unless a person has already
+   resolved that label — rejected it, accepted it as expired, or reassigned it
+   to a line. That decision is stored on the label (`manually_resolved`) and
+   is not undone by a later edit. Send `"rematch": true` to run the matcher
+   anyway; that also clears the flag and hands the label back to it.
 4. `GET /orders/<order_id>` — order + line items + all scanned labels + a
    `reconciliation` summary (`missing_items`: order lines with no matching
    label yet; `problem_labels`: anything not cleanly `matched`).
@@ -56,8 +60,11 @@ Every `OrderItem`/`ProductLabel` gets fuzzy-matched (via
 `app/services/products.py`, same `rapidfuzz` approach as reconciliation)
 against a `products` catalog at scan time, so "Tomato Sauce 400g" and
 "TOMATO SAUCE 400G" from two different scans resolve to the same `Product`
-instead of looking unrelated. This is what makes per-product order history —
-and therefore forecasting — possible.
+instead of looking unrelated. The catalogue is loaded once per upload and
+scored with `extractOne`. Names that fold to the same key
+(`products.normalized_name`) are unique, so two uploads of the same product
+at the same time cannot create two rows. This is what makes per-product
+order history — and therefore forecasting — possible.
 
 - `GET /products`, `GET /products/<id>` — catalog listing/detail (the detail
   view includes every linked order item and label).

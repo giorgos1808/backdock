@@ -8,6 +8,7 @@ pytest -m integration
 
 import io
 import uuid
+from datetime import date
 from unittest.mock import Mock
 
 import pytest
@@ -209,6 +210,77 @@ class TestHumanDecisionsSurviveEdits:
         client.patch(label_url(order_with_label), json={"rematch": True})
 
         assert get_label(app, order_with_label)["match_status"] == "matched"
+
+    def test_reject_is_stored_as_a_human_decision(self, app, client, order_with_label):
+        self._reject(client, order_with_label)
+
+        assert get_label(app, order_with_label)["manually_resolved"] is True
+
+    def test_reassignment_survives_a_later_edit(self, app, client, order_with_label):
+        with app.app_context():
+            other = OrderItem(order_id=order_with_label["order_id"], product_name="Bread 500g", quantity=1)
+            db.session.add(other)
+            db.session.commit()
+            other_id = str(other.id)
+
+        response = client.post(
+            f"/v2/orders/{order_with_label['order_id']}/labels/{order_with_label['label_id']}/resolve",
+            json={"action": "reassign", "order_item_id": other_id},
+        )
+
+        assert response.status_code == 200
+        assert response.get_json()["manually_resolved"] is True
+        assert response.get_json()["matched_order_item_id"] == other_id
+
+        # Any later edit used to re-run the matcher, which would put this
+        # label back on Milk 1L — the line the name actually resembles.
+        client.patch(label_url(order_with_label), json={"lot_number": "L9", "product_name": "Milk 1L"})
+
+        label = get_label(app, order_with_label)
+        assert label["matched_order_item_id"] == other_id
+        assert label["lot_number"] == "L9"
+        assert label["manually_resolved"] is True
+
+        client.patch(label_url(order_with_label), json={"rematch": True})
+
+        label = get_label(app, order_with_label)
+        assert label["matched_order_item_id"] == str(order_with_label["item_id"])
+        assert label["manually_resolved"] is False
+
+    def test_an_automatic_match_still_follows_a_corrected_name(self, app, client, order_with_label):
+        with app.app_context():
+            other = OrderItem(order_id=order_with_label["order_id"], product_name="Bread 500g", quantity=1)
+            db.session.add(other)
+            db.session.commit()
+            other_id = str(other.id)
+
+        response = client.patch(label_url(order_with_label), json={"product_name": "Bread 500g"})
+
+        assert response.status_code == 200
+        label = get_label(app, order_with_label)
+        assert label["matched_order_item_id"] == other_id
+        assert label["manually_resolved"] is False
+
+    def test_accepting_an_expired_label_is_not_rematched(self, app, client, order_with_label):
+        with app.app_context():
+            label = db.session.get(ProductLabel, order_with_label["label_id"])
+            label.match_status = "expired"
+            label.expiration_date = date(2000, 1, 1)
+            db.session.commit()
+
+        response = client.post(
+            f"/v2/orders/{order_with_label['order_id']}/labels/{order_with_label['label_id']}/resolve",
+            json={"action": "accept_anyway"},
+        )
+
+        assert response.status_code == 200
+        assert response.get_json()["manually_resolved"] is True
+
+        client.patch(label_url(order_with_label), json={"lot_number": "L2"})
+
+        label = get_label(app, order_with_label)
+        assert label["match_status"] == "accepted_expired"
+        assert label["manually_resolved"] is True
 
     def test_rejected_label_leaves_the_order_incomplete(self, client, order_with_label):
         self._reject(client, order_with_label)

@@ -1,11 +1,13 @@
 from azure.core.exceptions import HttpResponseError, ResourceNotFoundError
 from flask import Blueprint, abort, current_app, jsonify, render_template, request
+from sqlalchemy.exc import SQLAlchemyError
 
 from app.extensions import db
 from app.metrics import orders_processed
 from app.models import SupplierOrder
 from app.services.orders import create_order_from_upload
 from app.services.reconciliation import order_status, reconciliation_summary
+from app.services.storage import StorageUploadError
 from app.services.uploads import (
     ORDER_EXTENSIONS,
     UploadError,
@@ -46,6 +48,12 @@ def scan_order():
         orders_processed.add(1, {"outcome": "document_intelligence_error"})
         current_app.logger.warning("Azure Document Intelligence request failed: %s", exc)
         return jsonify({"error": "Azure Document Intelligence request failed"}), 502
+    except StorageUploadError as exc:
+        orders_processed.add(1, {"outcome": "storage_error"})
+        return jsonify({"error": str(exc)}), 502
+    except SQLAlchemyError:
+        orders_processed.add(1, {"outcome": "db_error"})
+        return jsonify({"error": "Could not save the order"}), 500
 
     response = order.to_dict()
 

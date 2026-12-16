@@ -107,6 +107,36 @@ Notable changes to this project. Format loosely follows
 
 ### Fixed
 
+- A failed scan, order, or label upload deletes the blob it already stored
+  and rolls the session back, instead of leaving an orphan and a traceback.
+  Extracted strings are shortened to the column they are stored in
+  (`supplier_name` 255, `order_number` 100, `product_code` 100,
+  `lot_number` 100, `source_filename` 255); the full text stays in
+  `raw_result`. If deleting the blob also fails, its name is logged for
+  cleanup. Storage failures on the JSON routes are `502` and database
+  failures are `500`, both with a JSON body. The v2 camera form gets the
+  same status as an error page unless the request asks for JSON.
+- A label a person has rejected, accepted as expired, or reassigned remembers
+  that on `product_labels.manually_resolved`. Later edits no longer run the
+  matcher over it. `PATCH` with `"rematch": true` still does, and clears the
+  flag so the matcher owns the label again.
+- Product resolution loads the catalogue once per request and scores it with
+  `rapidfuzz.process.extractOne`, instead of a query and a Python loop on
+  every order line. `products.normalized_name` (the same key the matcher
+  folds to) has a unique index, and a concurrent insert of the same name
+  returns the row that won. The migration merges existing rows that normalize
+  to the same name — keeping the oldest and repointing order items, labels,
+  and forecasts — and refuses to continue with a message naming any group it
+  could not merge. Downgrading drops the column; it does not un-merge those
+  rows.
+- Indexes on the foreign keys and filters the receiving and forecast screens
+  use: `order_items.order_id`, `order_items.product_id`,
+  `product_labels.order_id`, `product_labels.product_id`,
+  `product_labels.match_status`, `product_labels.created_at`,
+  `product_forecasts (product_id, predicted_at)`,
+  `product_forecasts.predicted_at`, `supplier_orders.created_at`,
+  `supplier_orders.supplier_name`, and `scans.created_at`.
+
 - The forecasting model now beats its own registration gate. Two defects in
   `ml/components/train/train.py` meant it did not: LightGBM trained on squared
   error while `evaluate.py` judges on MAPE, and the validation split was passed
