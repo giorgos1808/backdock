@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Backdock{% endblock %}</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/v2.css') }}">
+  <style>body { margin: 0; }</style>
+  {% include "v2/_theme_head.html" %}
+</head>
+<body class="bd-app">
+<div class="bd-desktop">
+  <div class="bd-sidebar">
+    <a class="bd-sidebar__brand" href="{{ url_for('v2.dashboard') }}">
+      <span class="bd-sidebar__mark">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--bd-paper)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V9l8-5 8 5v11"></path><path d="M9 20v-6h6v6"></path></svg>
+      </span>
+      BACKDOCK
+    </a>
+    <div class="bd-sidebar__nav">
+      <a class="bd-sidebar__link {{ 'is-active' if active == 'overview' }}" href="{{ url_for('v2.dashboard') }}">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V9l8-5 8 5v11"></path><path d="M9 20v-6h6v6"></path></svg>
+        Overview
+      </a>
+      <a class="bd-sidebar__link {{ 'is-active' if active == 'orders' }}" href="{{ url_for('v2.orders_desktop') }}">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h12v18H6z"></path><path d="M9.5 8h5"></path><path d="M9.5 12h5"></path><path d="M9.5 16h3"></path></svg>
+        Orders
+        <span style="flex-grow: 1;"></span>
+        <span class="bd-sidebar__count">{{ orders_count }}</span>
+      </a>
+      <a class="bd-sidebar__link {{ 'is-active' if active == 'exceptions' }}" href="{{ url_for('v2.exceptions_desktop') }}">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><path d="M12 7.4v5.2"></path><path d="M12 16.3v.1"></path></svg>
+        Exceptions
+        <span style="flex-grow: 1;"></span>
+        {% if open_exceptions_count %}<span class="bd-sidebar__badge">{{ open_exceptions_count }}</span>{% endif %}
+      </a>
+      <a class="bd-sidebar__link {{ 'is-active' if active == 'products' }}" href="{{ url_for('v2.products_desktop') }}">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16"></path><path d="M4 12h16"></path><path d="M4 17h10"></path></svg>
+        Products
+      </a>
+      <a class="bd-sidebar__link {{ 'is-active' if active == 'forecasts' }}" href="{{ url_for('v2.forecasts_desktop') }}">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l5.5-6 4 3.5L21 6"></path><path d="M16 6h5v5"></path></svg>
+        Forecasts
+      </a>
+      <a class="bd-sidebar__link {{ 'is-active' if active == 'scans' }}" href="{{ url_for('v2.scans_desktop') }}">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"></rect><circle cx="9" cy="11" r="2"></circle><path d="M3 17l4.5-4 3.5 3 3-2.5L21 18"></path></svg>
+        Scans
+      </a>
+    </div>
+
+    <div class="bd-sidebar__footer">
+      <div class="bd-avatar" style="width: 32px; height: 32px; border-radius: 16px;">{{ user_initials }}</div>
+      <div class="bd-flex-col" style="gap: 1px;">
+        <span style="font-size: 13px; font-weight: 500;">{{ user_name }}</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="bd-desktop-main">
+    <div class="bd-desktop-topbar">
+      {% block topbar_left %}
+      <div class="bd-flex-col" style="gap: 1px;">
+        <span class="bd-display" style="font-size: 19px;">{% block page_title %}{% endblock %}</span>
+        <span class="bd-subtle">{{ today_full }}</span>
+      </div>
+      {% endblock %}
+      <div class="bd-flex bd-gap-12" style="align-items: center;">
+        {% block topbar_extra %}{% endblock %}
+        {% include "v2/_theme_toggle.html" %}
+      </div>
+    </div>
+
+    <div class="bd-desktop-content">
+      {% block content %}{% endblock %}
+    </div>
+  </div>
+</div>
+{% include "v2/_theme_script.html" %}
+</body>
+</html>

@@ -1,0 +1,160 @@
+{% extends "v2/base_desktop.html" %}
+
+{% block title %}Receiving overview — Backdock{% endblock %}
+{% block page_title %}Receiving overview{% endblock %}
+
+{% block topbar_extra %}
+<div class="bd-icon-btn bd-icon-btn--outline" style="width: auto; height: 38px; padding: 0 15px; gap: 9px; border-radius: 19px;">
+  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--bd-muted)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="5" width="16" height="16" rx="2"></rect><path d="M8 3v4"></path><path d="M16 3v4"></path><path d="M4 10h16"></path></svg>
+  <span style="font-size: 13px; font-weight: 500; color: var(--bd-ink-2);">Today</span>
+</div>
+{% endblock %}
+
+{% block content %}
+<div class="bd-stat-grid">
+  <div class="bd-stat-tile">
+    <span class="bd-eyebrow">Orders today</span>
+    <span class="bd-stat-tile__value">{{ orders_today_count }}</span>
+    <span class="bd-subtle">{{ orders_today_open }} open &middot; {{ orders_today_reconciled }} reconciled</span>
+  </div>
+  <div class="bd-stat-tile">
+    <span class="bd-eyebrow">Lines received</span>
+    <span class="bd-stat-tile__value">{{ lines_received_today }}</span>
+    <span class="bd-subtle">of {{ lines_ordered_today }} ordered today</span>
+  </div>
+  <div class="bd-stat-tile bd-stat-tile--flagged">
+    <span class="bd-eyebrow">Open exceptions</span>
+    <span class="bd-stat-tile__value" style="color: var(--bd-expired-dark);">{{ open_exceptions_total }}</span>
+    <span class="bd-subtle">
+      {%- for status, count in exception_breakdown.items() -%}
+        {{ count }} {{ status | replace("_", "-") }}{{ " · " if not loop.last }}
+      {%- else -%}
+        nothing open
+      {%- endfor -%}
+    </span>
+  </div>
+  <div class="bd-stat-tile">
+    <span class="bd-eyebrow">Labels scanned</span>
+    <span class="bd-stat-tile__value">{{ labels_today_count }}</span>
+    <span class="bd-subtle">{% if median_score is not none %}median match score {{ median_score }}{% else %}no scans yet today{% endif %}</span>
+  </div>
+</div>
+
+<div class="bd-flex bd-gap-12" style="height: 320px; align-items: stretch;">
+  <div class="bd-card" style="flex-grow: 1; padding: 0; display: flex; flex-direction: column; overflow: hidden;">
+    <div class="bd-flex" style="align-items: center; justify-content: space-between; padding: 15px 18px 12px;">
+      <span class="bd-h3">Exceptions queue</span>
+      <a style="font-size: 12px; font-weight: 600;" href="{{ url_for('v2.exceptions_desktop') }}">Open all</a>
+    </div>
+    {% if exceptions_queue %}
+    <table class="bd-table">
+      <thead>
+        <tr><th>Product</th><th>Order</th><th>Issue</th><th>Age</th><th></th></tr>
+      </thead>
+      <tbody>
+        {% for row in exceptions_queue %}
+        <tr>
+          <td style="font-weight: 500;">{{ row.label.product_name or "Unrecognised product" }}</td>
+          <td style="color: var(--bd-ink-2);">{{ row.label.order.order_number if row.label.order else "—" }}</td>
+          <td>
+            <span class="bd-chip bd-chip--{{ 'danger' if row.label.match_status == 'expired' else 'warning' }}">
+              {{ "Expired" if row.label.match_status == "expired" else ("No order" if row.label.match_status == "no_order" else "Unmatched " ~ (row.label.match_score | round | int if row.label.match_score is not none else "")) }}
+            </span>
+          </td>
+          <td style="color: var(--bd-muted);">{{ row.age }}</td>
+          <td style="text-align: right;"><a style="font-weight: 600;" href="{{ url_for('v2.exception', order_id=row.label.order_id, label_id=row.label.id) }}">Review</a></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <div class="bd-empty">Nothing open right now.</div>
+    {% endif %}
+    <div class="bd-caption" style="padding: 10px 18px 16px; margin-top: auto;">Unmatched labels are held here until someone assigns or rejects them — nothing is auto-resolved.</div>
+  </div>
+
+  <div class="bd-card" style="width: 400px; flex: none; display: flex; flex-direction: column; gap: 10px;">
+    <div class="bd-flex" style="align-items: center; justify-content: space-between;">
+      <span class="bd-h3">Labels scanned today</span>
+    </div>
+
+    <svg viewBox="0 0 340 110" width="100%" style="display: block;">
+      <line x1="0" y1="96" x2="340" y2="96" stroke="var(--bd-line-soft)" stroke-width="1"></line>
+      {% for bar in activity_bars %}
+      {% set bar_height = (bar.count / max_hourly_count * 84) if max_hourly_count else 0 %}
+      {% set x = loop.index0 * (340 / activity_bars | length) %}
+      <rect x="{{ x + 3 }}" y="{{ 96 - bar_height }}" width="{{ (340 / activity_bars | length) - 6 }}" height="{{ bar_height }}" rx="3" fill="var(--bd-steel)"></rect>
+      {% if bar.hour in (8, 12, 16, 20) %}
+      <text x="{{ x + (340 / activity_bars | length) / 2 }}" y="108" text-anchor="middle" font-family="IBM Plex Sans, sans-serif" font-size="9.5" fill="var(--bd-faint)">{{ "%02d" | format(bar.hour) }}</text>
+      {% endif %}
+      {% endfor %}
+    </svg>
+
+    <div class="bd-flex" style="align-items: baseline; gap: 8px; border-top: 1px solid var(--bd-line-soft); padding-top: 10px;">
+      <span class="bd-display" style="font-size: 17px;">{{ labels_today_count }}</span>
+      <span class="bd-subtle">labels{% if busiest_hour is not none %} &middot; busiest hour {{ "%02d" | format(busiest_hour) }}:00{% endif %}</span>
+    </div>
+
+    <div class="bd-flex-col bd-gap-8" style="overflow-y: auto;">
+      {% for label in recent_activity %}
+      <div class="bd-flex bd-gap-8" style="align-items: center;">
+        <span style="width: 7px; height: 7px; border-radius: 4px; flex: none; background: {{ 'var(--bd-matched)' if label.match_status == 'matched' else 'var(--bd-expired)' }};"></span>
+        <span style="font-size: 12px; color: var(--bd-ink-2); flex-grow: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">{{ label.product_name or "Unrecognised product" }}</span>
+        <span class="bd-caption">{{ label.created_at.strftime("%H:%M") }}</span>
+      </div>
+      {% else %}
+      <span class="bd-caption">No labels scanned yet today.</span>
+      {% endfor %}
+    </div>
+  </div>
+</div>
+
+<div class="bd-card" style="padding: 0; flex-grow: 1; display: flex; flex-direction: column; overflow: hidden;">
+  <div class="bd-flex" style="align-items: center; justify-content: space-between; padding: 15px 18px 12px;">
+    <div class="bd-flex" style="align-items: baseline; gap: 10px;">
+      <span class="bd-h3">What to reorder</span>
+      <span class="bd-caption">forecast per product</span>
+    </div>
+    <a style="font-size: 12px; font-weight: 600;" href="{{ url_for('v2.forecasts_desktop') }}">All products &rarr;</a>
+  </div>
+  {% if product_rows %}
+  <table class="bd-table">
+    <thead>
+      <tr>
+        <th>Product</th><th>Last 8 orders</th><th>Method</th>
+        <th style="text-align: right;">Baseline</th><th style="text-align: right;">Suggested</th><th style="text-align: right;">Range</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for row in product_rows %}
+      <tr>
+        <td style="font-weight: 500;">
+          <a href="{{ url_for('v2.forecast_desktop', product_id=row.product.id) }}">{{ row.product.canonical_name }}</a>
+        </td>
+        <td>
+          {% if row.sparkline %}
+          <svg viewBox="0 0 {{ row.sparkline.width }} {{ row.sparkline.height }}" width="{{ row.sparkline.width }}" height="{{ row.sparkline.height }}" style="display: block;">
+            <polyline points="{{ row.sparkline.polyline }}" fill="none" stroke="var(--bd-steel)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></polyline>
+            <circle cx="{{ row.sparkline.last[0] }}" cy="{{ row.sparkline.last[1] }}" r="3" fill="var(--bd-steel)"></circle>
+          </svg>
+          {% endif %}
+        </td>
+        <td>
+          {% if row.method.startswith("ml:") %}
+          <span class="bd-chip" style="color: var(--bd-steel-dark); background: var(--bd-tint-steel-bg);">{{ row.method }}</span>
+          {% else %}
+          <span class="bd-chip bd-chip--neutral">baseline</span>
+          {% endif %}
+        </td>
+        <td style="text-align: right; color: var(--bd-ink-2);">{{ "%.1f" | format(row.baseline) if row.baseline is not none else "—" }}</td>
+        <td style="text-align: right;" class="bd-display">{{ "%.1f" | format(row.suggested) if row.suggested is not none else "—" }}</td>
+        <td style="text-align: right; color: var(--bd-ink-2);">{{ "&plusmn; %.1f" | format(row.range) | safe if row.range is not none else "—" }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <div class="bd-empty">Not enough order history yet to forecast anything.</div>
+  {% endif %}
+</div>
+{% endblock %}

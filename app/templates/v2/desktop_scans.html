@@ -1,0 +1,35 @@
+{% extends "v2/base_desktop.html" %}
+
+{% block title %}Scans — Backdock{% endblock %}
+{% block page_title %}Scans{% endblock %}
+
+{% block content %}
+<div class="bd-card" style="padding: 0; flex-grow: 1; display: flex; flex-direction: column; overflow: auto;">
+  {% if uploads %}
+  <table class="bd-table">
+    <thead>
+      <tr><th></th><th>Name</th><th>Type</th><th>Scanned</th></tr>
+    </thead>
+    <tbody>
+      {% for item in uploads %}
+      <tr>
+        <td style="width: 48px;">
+          <a href="{{ item.url }}" target="_blank" rel="noopener" style="display: block; width: 40px; height: 40px; border-radius: 6px; overflow: hidden; background: var(--bd-sunk);">
+            {% if item.is_image %}<img src="{{ item.url }}" alt="" style="width: 100%; height: 100%; object-fit: cover;">{% endif %}
+          </a>
+        </td>
+        <td style="font-weight: 500;">
+          <a href="{{ item.url }}" target="_blank" rel="noopener">{{ item.title }}</a>
+          <div class="bd-caption">{{ item.subtitle }}</div>
+        </td>
+        <td><span class="bd-chip bd-chip--neutral" style="text-transform: capitalize;">{{ item.kind }}</span></td>
+        <td style="color: var(--bd-ink-2);">{{ item.created_at.strftime("%d %b %Y %H:%M") }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <div class="bd-empty">Nothing scanned yet.</div>
+  {% endif %}
+</div>
+{% endblock %}

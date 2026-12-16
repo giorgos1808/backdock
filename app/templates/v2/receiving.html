@@ -1,0 +1,101 @@
+{% extends "v2/base_flow.html" %}
+
+{% block title %}Receiving · {{ order.order_number or order.id }} — Backdock{% endblock %}
+{% block flow_title %}Receiving &middot; Order {{ order.order_number or order.id }}{% endblock %}
+
+{% block content %}
+<div class="bd-content" style="gap: 16px; padding-top: 4px;">
+  <div class="bd-flex-col bd-gap-8">
+    <h2 class="bd-h2">{{ order.supplier_name or "Unknown supplier" }}</h2>
+    <div class="bd-flex" style="align-items: baseline; justify-content: space-between; gap: 10px;">
+      <span class="bd-num-xl">{{ summary.matched_items }}<small> / {{ summary.total_items }}</small></span>
+      <span class="bd-subtle">started {{ started_at.strftime("%H:%M") }}</span>
+    </div>
+    {% set flagged = problem_labels | length %}
+    {% set waiting = [summary.total_items - summary.matched_items - flagged, 0] | max %}
+    <div class="bd-progress">
+      <div class="bd-progress__seg--matched" style="flex-grow: {{ summary.matched_items or 0.0001 }};"></div>
+      <div class="bd-progress__seg--expired" style="flex-grow: {{ flagged or 0.0001 }};"></div>
+      <div class="bd-progress__seg--waiting" style="flex-grow: {{ waiting or 0.0001 }};"></div>
+    </div>
+    <div class="bd-progress-legend">
+      <span class="bd-progress-legend__item"><span class="bd-progress-legend__dot" style="background: var(--bd-matched);"></span>{{ matched_labels | length }} matched</span>
+      <span class="bd-progress-legend__item"><span class="bd-progress-legend__dot" style="background: var(--bd-expired);"></span>{{ problem_labels | selectattr("match_status", "equalto", "expired") | list | length }} expired</span>
+      <span class="bd-progress-legend__item"><span class="bd-progress-legend__dot" style="background: var(--bd-disabled);"></span>{{ summary.missing_items | length }} waiting</span>
+    </div>
+  </div>
+
+  <div class="bd-list">
+    {% for label in matched_labels %}
+    <div class="bd-row">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="var(--bd-matched)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><path d="M8.5 12.2l2.4 2.4 4.6-4.9"></path></svg>
+      <div class="bd-row__body">
+        <span class="bd-row__title">{{ label.product_name }}</span>
+        <span class="bd-row__meta">
+          {% if label.matched_item %}{{ label.matched_item.quantity | int if label.matched_item.quantity else "" }} τεμ &middot; {% endif %}
+          {% if label.lot_number %}lot {{ label.lot_number }} &middot; {% endif %}match {{ label.match_score | round | int if label.match_score is not none else "—" }}
+        </span>
+      </div>
+    </div>
+    {% endfor %}
+
+    {% for label in problem_labels %}
+    <div class="bd-row {{ 'bd-row--tint-expired' if label.match_status == 'expired' else '' }}">
+      {% if label.match_status == "expired" %}
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="var(--bd-expired)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><path d="M12 7.6v5"></path><path d="M12 16.2v.1"></path></svg>
+      {% else %}
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="var(--bd-attention)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><path d="M9.6 9.6a2.5 2.5 0 1 1 3 3.3v1.3"></path><path d="M12.6 16.8v.1"></path></svg>
+      {% endif %}
+      <div class="bd-row__body">
+        <span class="bd-row__title">{{ label.product_name or "Unrecognised product" }}</span>
+        {% if label.match_status == "expired" %}
+        <span class="bd-row__meta" style="color: var(--bd-expired); font-weight: 500;">Expired {{ (today_date - label.expiration_date).days }} days ago &middot; {{ label.expiration_date.strftime("%d %b") }}</span>
+        {% else %}
+        <span class="bd-row__meta" style="color: var(--bd-attention);">No line matched &middot; best score {{ label.match_score | round | int if label.match_score is not none else "—" }}</span>
+        {% endif %}
+      </div>
+      <a class="bd-badge {{ 'bd-badge--expired' if label.match_status == 'expired' else 'bd-badge--attention' }}" style="padding: 6px 11px;" href="{{ url_for('v2.exception', order_id=order.id, label_id=label.id) }}">
+        {{ "Resolve" if label.match_status == "expired" else "Assign" }}
+      </a>
+    </div>
+    {% endfor %}
+
+    {% for item in summary.missing_items %}
+    <div class="bd-row">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="var(--bd-disabled)" stroke-width="2.2"><circle cx="12" cy="12" r="9" stroke-dasharray="3 3.4"></circle></svg>
+      <div class="bd-row__body">
+        <span class="bd-row__title" style="color: var(--bd-ink-2);">{{ item.product_name }}</span>
+        <span class="bd-row__meta" style="color: var(--bd-faint);">{{ item.quantity | int if item.quantity else "" }} τεμ &middot; not scanned</span>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+
+  {% if no_order_labels %}
+  <div class="bd-section">
+    <span class="bd-eyebrow" style="color: var(--bd-attention);">Arrived, not on order &middot; {{ no_order_labels | length }}</span>
+    <div class="bd-list">
+      {% for label in no_order_labels %}
+      <div class="bd-row bd-row--tint-attention">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="var(--bd-attention)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.8l9 15.4H3z"></path><path d="M12 10v3.4"></path><path d="M12 16.4v.1"></path></svg>
+        <div class="bd-row__body">
+          <span class="bd-row__title">{{ label.product_name or "Unrecognised product" }}</span>
+          <span class="bd-row__meta" style="color: var(--bd-attention);">This order has no line items to match</span>
+        </div>
+        <a class="bd-badge bd-badge--attention" style="padding: 6px 11px;" href="{{ url_for('v2.exception', order_id=order.id, label_id=label.id) }}">Assign</a>
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}
+
+{% block actionbar %}
+<div class="bd-actionbar" style="flex-direction: row; align-items: center;">
+  <a class="bd-btn bd-btn--primary" href="{{ url_for('v2.camera') }}?mode=label&amp;order_id={{ order.id }}">
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9V7a2 2 0 0 1 2-2h2"></path><path d="M17 5h2a2 2 0 0 1 2 2v2"></path><path d="M21 15v2a2 2 0 0 1-2 2h-2"></path><path d="M7 19H5a2 2 0 0 1-2-2v-2"></path><circle cx="12" cy="12" r="3.2"></circle></svg>
+    Scan next label
+  </a>
+</div>
+{% endblock %}

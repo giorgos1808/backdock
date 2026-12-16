@@ -1,0 +1,20 @@
+<script>
+  (function () {
+    var root = document.documentElement;
+    var toggle = document.getElementById("bd-theme-toggle");
+    if (!toggle) { return; }
+    var mql = window.matchMedia("(prefers-color-scheme: dark)");
+
+    function current() {
+      var stored = null;
+      try { stored = localStorage.getItem("bd-theme"); } catch (e) {}
+      return stored || (mql.matches ? "dark" : "light");
+    }
+
+    toggle.addEventListener("click", function () {
+      var next = current() === "dark" ? "light" : "dark";
+      root.setAttribute("data-theme", next);
+      try { localStorage.setItem("bd-theme", next); } catch (e) {}
+    });
+  })();
+</script>

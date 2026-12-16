@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Style tile — Backdock v2</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/v2.css') }}">
+  <style>
+    body { margin: 0; }
+    .tile-page { max-width: 1100px; margin: 0 auto; padding: 32px 24px 80px; display: flex; flex-direction: column; gap: 28px; }
+    .tile-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 32px; }
+    .swatch-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
+    .swatch { height: 44px; border-radius: 6px; }
+    .swatch-label { font-size: 9.5px; color: var(--bd-ink-2); }
+    .swatch-name { font-size: 9px; color: var(--bd-faint); }
+    .type-row { display: flex; align-items: baseline; gap: 14px; }
+    .type-row span:last-child { font-size: 10px; color: var(--bd-faint); white-space: nowrap; margin-left: auto; }
+    @media (max-width: 760px) { .tile-grid { grid-template-columns: 1fr; } }
+  </style>
+  {% include "v2/_theme_head.html" %}
+</head>
+<body class="bd-app">
+<div class="tile-page">
+  <div class="bd-flex" style="align-items: flex-end; justify-content: space-between; border-bottom: 1px solid var(--bd-line); padding-bottom: 18px;">
+    <div class="bd-flex-col" style="gap: 5px;">
+      <span class="bd-h1" style="font-size: 24px;">Backdock &middot; calm industrial</span>
+      <span class="bd-subtle">Space Grotesk for display and numerals &middot; IBM Plex Sans for everything else</span>
+    </div>
+    <div class="bd-flex bd-gap-12" style="align-items: center;">
+      <span class="bd-caption">Radii 26 / 14 / 12 / 999 &middot; controls 56, 48, 44</span>
+      {% include "v2/_theme_toggle.html" %}
+    </div>
+  </div>
+
+  <div class="tile-grid">
+    <div class="bd-flex-col" style="gap: 26px;">
+
+      <div class="bd-section">
+        <span class="bd-eyebrow">Colour</span>
+        <div class="swatch-grid">
+          <div class="bd-flex-col" style="gap: 5px;"><div class="swatch" style="background: var(--bd-paper); border: 1px solid var(--bd-line);"></div><span class="swatch-label">#f4f2ee</span><span class="swatch-name">paper</span></div>
+          <div class="bd-flex-col" style="gap: 5px;"><div class="swatch" style="background: var(--bd-surface); border: 1px solid var(--bd-line);"></div><span class="swatch-label">#ffffff</span><span class="swatch-name">surface</span></div>
+          <div class="bd-flex-col" style="gap: 5px;"><div class="swatch" style="background: var(--bd-sunk);"></div><span class="swatch-label">#ebe8e2</span><span class="swatch-name">sunk</span></div>
+          <div class="bd-flex-col" style="gap: 5px;"><div class="swatch" style="background: var(--bd-line);"></div><span class="swatch-label">#e0ddd6</span><span class="swatch-name">line</span></div>
+          <div class="bd-flex-col" style="gap: 5px;"><div class="swatch" style="background: var(--bd-line-soft);"></div><span class="swatch-label">#f0ede7</span><span class="swatch-name">line soft</span></div>
+        </div>
+        <div class="swatch-grid">
+          <div class="bd-flex-col" style="gap: 5px;"><div class="swatch" style="background: var(--bd-ink);"></div><span class="swatch-label">#1b1d1f</span><span class="swatch-name">ink</span></div>
+          <div class="bd-flex-col" style="gap: 5px;"><div class="swatch" style="background: var(--bd-ink-2);"></div><span class="swatch-label">#55595e</span><span class="swatch-name">ink 2</span></div>
+          <div class="bd-flex-col" style="gap: 5px;"><div class="swatch" style="background: var(--bd-muted);"></div><span class="swatch-label">#83878c</span><span class="swatch-name">muted</span></div>
+          <div class="bd-flex-col" style="gap: 5px;"><div class="swatch" style="background: var(--bd-faint);"></div><span class="swatch-label">#a3a7ac</span><span class="swatch-name">faint</span></div>
+          <div class="bd-flex-col" style="gap: 5px;"><div class="swatch" style="background: var(--bd-disabled);"></div><span class="swatch-label">#c9ccd1</span><span class="swatch-name">disabled</span></div>
+        </div>
+        <div class="swatch-grid">
+          <div class="bd-flex-col" style="gap: 5px;"><div class="swatch" style="background: var(--bd-steel);"></div><span class="swatch-label">#2f5d7c</span><span class="swatch-name">steel</span></div>
+          <div class="bd-flex-col" style="gap: 5px;"><div class="swatch" style="background: var(--bd-steel-dark);"></div><span class="swatch-label">#1f4358</span><span class="swatch-name">steel dark</span></div>
+          <div class="bd-flex-col" style="gap: 5px;"><div class="swatch" style="background: var(--bd-matched);"></div><span class="swatch-label">#2f7a52</span><span class="swatch-name">matched</span></div>
+          <div class="bd-flex-col" style="gap: 5px;"><div class="swatch" style="background: var(--bd-attention);"></div><span class="swatch-label">#a8620f</span><span class="swatch-name">attention</span></div>
+          <div class="bd-flex-col" style="gap: 5px;"><div class="swatch" style="background: var(--bd-expired);"></div><span class="swatch-label">#b0332e</span><span class="swatch-name">expired</span></div>
+        </div>
+      </div>
+
+      <div class="bd-section">
+        <span class="bd-eyebrow">Type</span>
+        <div class="type-row"><span class="bd-h1" style="font-size: 27px;">Today at the dock</span><span>Grotesk 600 &middot; 27</span></div>
+        <div class="type-row"><span class="bd-num-xl">7<small> / 12</small></span><span>Grotesk 600 &middot; 40</span></div>
+        <div class="type-row"><span class="bd-h2">ΑΒ Βασιλόπουλος</span><span>Grotesk 600 &middot; 23</span></div>
+        <div class="type-row"><span style="font-size: 15px; font-weight: 500;">Μινέρβα Ελαιόλαδο 1L</span><span>Plex 500 &middot; 15</span></div>
+        <div class="type-row"><span class="bd-subtle" style="font-size: 12px;">6 τεμ &middot; lot L2249 &middot; match 96</span><span>Plex 400 &middot; 12</span></div>
+        <div class="type-row"><span class="bd-eyebrow">Arrived, not on order</span><span>Plex 600 &middot; 11 &middot; .1em</span></div>
+      </div>
+    </div>
+
+    <div class="bd-flex-col" style="gap: 26px;">
+
+      <div class="bd-section">
+        <span class="bd-eyebrow">Label match status</span>
+        <div class="bd-flex bd-gap-8" style="flex-wrap: wrap;">
+          <span class="bd-badge bd-badge--matched"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12.6l5 5L20 6.6"></path></svg>Matched</span>
+          <span class="bd-badge bd-badge--attention"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><path d="M9.6 9.6a2.5 2.5 0 1 1 3 3.3v1.3"></path><path d="M12.6 16.8v.1"></path></svg>Unmatched</span>
+          <span class="bd-badge bd-badge--expired"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><path d="M12 7.6v5"></path><path d="M12 16.2v.1"></path></svg>Expired</span>
+          <span class="bd-badge bd-badge--attention"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.8l9 15.4H3z"></path><path d="M12 10v3.4"></path><path d="M12 16.4v.1"></path></svg>No order</span>
+        </div>
+        <span class="bd-caption">Every status carries an icon and a word — colour alone is never the signal.</span>
+
+        <span class="bd-eyebrow" style="padding-top: 6px;">Order status</span>
+        <div class="bd-flex bd-gap-8" style="flex-wrap: wrap;">
+          <span class="bd-chip bd-chip--success">Reconciled</span>
+          <span class="bd-chip bd-chip--warning">Needs attention</span>
+          <span class="bd-chip bd-chip--danger">Expired label</span>
+          <span class="bd-chip bd-chip--neutral">Awaiting labels</span>
+          <span class="bd-chip bd-chip--neutral">No items detected</span>
+        </div>
+      </div>
+
+      <div class="bd-section">
+        <span class="bd-eyebrow">Components</span>
+
+        <div class="bd-card bd-flex-col" style="gap: 9px;">
+          <span class="bd-caption">Progress meter — matched / flagged / waiting</span>
+          <div class="bd-progress"><div class="bd-progress__seg--waiting" style="flex-grow: 1;"></div></div>
+          <div class="bd-progress">
+            <div class="bd-progress__seg--matched" style="flex-grow: 7;"></div>
+            <div class="bd-progress__seg--expired" style="flex-grow: 1;"></div>
+            <div class="bd-progress__seg--waiting" style="flex-grow: 4;"></div>
+          </div>
+          <div class="bd-progress"><div class="bd-progress__seg--matched" style="flex-grow: 1;"></div></div>
+        </div>
+
+        <div class="bd-list">
+          <div class="bd-row">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--bd-matched)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><path d="M8.5 12.2l2.4 2.4 4.6-4.9"></path></svg>
+            <div class="bd-row__body">
+              <span class="bd-row__title">Μινέρβα Ελαιόλαδο 1L</span>
+              <span class="bd-row__meta">6 τεμ &middot; lot L2249 &middot; match 96</span>
+            </div>
+          </div>
+          <div class="bd-row">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--bd-disabled)" stroke-width="2.2"><circle cx="12" cy="12" r="9" stroke-dasharray="3 3.4"></circle></svg>
+            <div class="bd-row__body">
+              <span class="bd-row__title" style="color: var(--bd-ink-2);">Λουξ Λεμονάδα 330ml</span>
+              <span class="bd-row__meta" style="color: var(--bd-faint);">24 τεμ &middot; not scanned</span>
+            </div>
+          </div>
+          <div class="bd-row bd-row--tint-expired">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--bd-expired)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><path d="M12 7.6v5"></path><path d="M12 16.2v.1"></path></svg>
+            <div class="bd-row__body">
+              <span class="bd-row__title">ΦΑΓΕ Total 2% 1kg</span>
+              <span class="bd-row__meta" style="color: var(--bd-expired); font-weight: 500;">Expired 3 days ago &middot; 09 Sep</span>
+            </div>
+            <span class="bd-badge bd-badge--expired" style="padding: 5px 10px;">Resolve</span>
+          </div>
+        </div>
+
+        <div class="bd-flex-col bd-gap-8">
+          <button class="bd-btn bd-btn--primary">
+            <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9V7a2 2 0 0 1 2-2h2"></path><path d="M17 5h2a2 2 0 0 1 2 2v2"></path><path d="M21 15v2a2 2 0 0 1-2 2h-2"></path><path d="M7 19H5a2 2 0 0 1-2-2v-2"></path><circle cx="12" cy="12" r="3.2"></circle></svg>
+            Scan next label
+          </button>
+          <div class="bd-btn-row">
+            <button class="bd-btn bd-btn--secondary">Secondary</button>
+            <button class="bd-btn bd-btn--danger">Reject</button>
+          </div>
+          <span class="bd-caption">Primary actions are 56px; nothing tappable is under 44px — the app is used one-handed, wearing gloves.</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+{% include "v2/_theme_script.html" %}
+</body>
+</html>

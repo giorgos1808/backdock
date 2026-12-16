@@ -1,0 +1,980 @@
+import statistics
+import uuid
+from collections import Counter
+from datetime import UTC, date, datetime, timedelta
+from itertools import chain
+
+from azure.core.exceptions import HttpResponseError
+from flask import Blueprint, abort, jsonify, redirect, render_template, request, url_for
+from sqlalchemy import and_, func
+
+from app.extensions import db
+from app.models import OrderItem, Product, ProductForecast, ProductLabel, Scan, SupplierOrder
+from app.services.forecasting import (
+    DEFAULT_WINDOW,
+    baseline_from_history,
+    product_histories,
+    product_history,
+    range_from_history,
+)
+from app.services.labels import create_label_from_upload
+from app.services.orders import create_order_from_upload
+from app.services.reconciliation import MATCH_THRESHOLD, order_status, reconciliation_summary
+
+CONFIDENCE_FLAG_THRESHOLD = 0.80
+
+v2_bp = Blueprint("v2", __name__, url_prefix="/v2")
+
+FLAGGED_LIMIT = 5
+RECENT_ORDERS_SCAN_WINDOW = 30
+RESOLVE_ACTIONS = {"reject", "accept_anyway", "reassign"}
+
+
+def _wants_json() -> bool:
+    return request.accept_mimetypes.best == "application/json" or request.is_json
+
+
+def _ordinal(n: int) -> str:
+    if 11 <= n % 100 <= 13:
+        suffix = "th"
+    else:
+        suffix = {1: "st", 2: "nd", 3: "rd"}.get(n % 10, "th")
+    return f"{n}{suffix}"
+
+
+def _repeat_offender_note(label) -> str | None:
+    """'3rd short-dated delivery from this supplier in 90 days', or None if
+    this isn't an expired label, the order has no supplier name, or it's not
+    actually a repeat. Computed from real history — see plan decision on
+    the Exception screen's supplier note.
+    """
+    if label.match_status not in ("expired", "accepted_expired") or label.order is None:
+        return None
+    supplier = label.order.supplier_name
+    if not supplier:
+        return None
+
+    since = datetime.now(UTC) - timedelta(days=90)
+    count = (
+        ProductLabel.query.join(SupplierOrder)
+        .filter(
+            SupplierOrder.supplier_name == supplier,
+            ProductLabel.match_status.in_(["expired", "accepted_expired"]),
+            ProductLabel.created_at >= since,
+        )
+        .count()
+    )
+    if count <= 1:
+        return None
+    return f"{_ordinal(count)} short-dated delivery from {supplier} in 90 days. Rejecting adds it to the supplier report."
+
+
+def _today_label() -> str:
+    return datetime.now(UTC).strftime("%a %d %b")
+
+
+OPEN_EXCEPTION_STATUSES = ["unmatched", "expired", "no_order"]
+
+
+def _age(label, now=None) -> str:
+    delta = (now or datetime.now(UTC)) - label.created_at
+    if delta.days >= 1:
+        return f"{delta.days}d"
+    hours = delta.seconds // 3600
+    if hours >= 1:
+        return f"{hours}h"
+    return f"{max(delta.seconds // 60, 1)}m"
+
+
+def _desktop_context(active: str) -> dict:
+    """Sidebar counts every desktop page needs, computed once here so no
+    desktop route forgets one and the sidebar goes quietly blank.
+    """
+    return {
+        "active": active,
+        "orders_count": SupplierOrder.query.count(),
+        "open_exceptions_count": ProductLabel.query.filter(
+            ProductLabel.match_status.in_(OPEN_EXCEPTION_STATUSES)
+        ).count(),
+    }
+
+
+def _find_in_progress_order():
+    """The most recent order that has at least one label scanned but isn't
+    fully reconciled yet — i.e. a receiving session someone is mid-way
+    through. Not a stored concept (there's no session entity); derived from
+    reconciliation state on the fly.
+    """
+    orders = (
+        SupplierOrder.query.order_by(SupplierOrder.created_at.desc()).limit(RECENT_ORDERS_SCAN_WINDOW).all()
+    )
+    for order in orders:
+        if not order.labels:
+            continue
+        summary = reconciliation_summary(order)
+        if summary["missing_items"] or summary["problem_labels"]:
+            return order, summary
+    return None, None
+
+
+@v2_bp.route("/", methods=["GET"])
+def dock():
+    order, summary = _find_in_progress_order()
+
+    in_progress = None
+    if order is not None:
+        matched = summary["matched_items"]
+        flagged = len(summary["problem_labels"])
+        # Approximation: a flagged label doesn't occupy a specific ordered
+        # line in our schema (no matched_order_item_id when unmatched), so
+        # "waiting" is back-computed to make the three segments foot to the
+        # order's total line count for the progress bar.
+        waiting = max(summary["total_items"] - matched - flagged, 0)
+        started_at = min((label.created_at for label in order.labels), default=order.created_at)
+        in_progress = {
+            "order": order,
+            "matched": matched,
+            "flagged": flagged,
+            "waiting": waiting,
+            "total": summary["total_items"],
+            "started_at": started_at,
+        }
+
+    flagged_labels = (
+        ProductLabel.query.filter(ProductLabel.match_status != "matched")
+        .order_by(ProductLabel.created_at.desc())
+        .limit(FLAGGED_LIMIT)
+        .all()
+    )
+
+    return render_template(
+        "v2/dock.html",
+        active_tab="dock",
+        today=_today_label(),
+        in_progress=in_progress,
+        flagged_labels=flagged_labels,
+        today_date=date.today(),
+    )
+
+
+ORDER_FILTERS = {
+    # tone comes from reconciliation.order_status(); "attention" also covers
+    # the danger tone (expired label) since both need someone's attention.
+    "attention": {"warning", "danger"},
+    "reconciled": {"success"},
+}
+
+
+def _order_rows(limit=60):
+    all_orders = SupplierOrder.query.order_by(SupplierOrder.created_at.desc()).limit(limit).all()
+
+    rows = []
+    needs_attention_count = 0
+    for order in all_orders:
+        summary = reconciliation_summary(order)
+        status = order_status(order, summary)
+        if status["tone"] in ORDER_FILTERS["attention"]:
+            needs_attention_count += 1
+        rows.append({"order": order, "reconciliation": summary, "status": status})
+    return rows, needs_attention_count
+
+
+def _filter_order_rows(rows, active_filter):
+    tones = ORDER_FILTERS.get(active_filter)
+    return [row for row in rows if row["status"]["tone"] in tones] if tones else rows
+
+
+@v2_bp.route("/orders", methods=["GET"])
+def orders():
+    rows, needs_attention_count = _order_rows()
+    active_filter = request.args.get("filter", "all")
+
+    return render_template(
+        "v2/orders.html",
+        active_tab="orders",
+        today=_today_label(),
+        rows=_filter_order_rows(rows, active_filter),
+        active_filter=active_filter,
+        needs_attention_count=needs_attention_count,
+    )
+
+
+@v2_bp.route("/orders/<uuid:order_id>", methods=["GET"])
+def receiving(order_id):
+    order = db.session.get(SupplierOrder, order_id)
+    if order is None:
+        abort(404)
+
+    summary = reconciliation_summary(order)
+    matched_labels = [label for label in order.labels if label.match_status == "matched"]
+    problem_labels = [label for label in order.labels if label.match_status in ("unmatched", "expired")]
+    no_order_labels = [label for label in order.labels if label.match_status == "no_order"]
+    started_at = min((label.created_at for label in order.labels), default=order.created_at)
+
+    return render_template(
+        "v2/receiving.html",
+        back_url=url_for("v2.orders"),
+        order=order,
+        status=order_status(order, summary),
+        summary=summary,
+        matched_labels=matched_labels,
+        problem_labels=problem_labels,
+        no_order_labels=no_order_labels,
+        started_at=started_at,
+        today_date=date.today(),
+    )
+
+
+@v2_bp.route("/orders/<uuid:order_id>/labels/<uuid:label_id>/exception", methods=["GET"])
+def exception(order_id, label_id):
+    label = db.session.get(ProductLabel, label_id)
+    if label is None or label.order_id != order_id:
+        abort(404)
+
+    next_label = (
+        ProductLabel.query.filter(
+            ProductLabel.match_status.notin_(["matched", "rejected", "accepted_expired"]),
+            ProductLabel.id != label_id,
+        )
+        .order_by(ProductLabel.created_at.desc())
+        .first()
+    )
+
+    return render_template(
+        "v2/exception.html",
+        back_url=url_for("v2.receiving", order_id=order_id),
+        label=label,
+        matched_item=label.matched_item,
+        match_threshold=MATCH_THRESHOLD,
+        repeat_note=_repeat_offender_note(label),
+        next_label=next_label,
+    )
+
+
+@v2_bp.route("/orders/<uuid:order_id>/labels/<uuid:label_id>/resolve", methods=["POST"])
+def resolve_exception(order_id, label_id):
+    label = db.session.get(ProductLabel, label_id)
+    if label is None or label.order_id != order_id:
+        return jsonify({"error": "Label not found"}), 404
+
+    payload = request.get_json(silent=True) if request.is_json else request.form
+    action = (payload or {}).get("action")
+    if action not in RESOLVE_ACTIONS:
+        return jsonify({"error": f"'action' must be one of {sorted(RESOLVE_ACTIONS)}"}), 400
+
+    if action == "reject":
+        label.match_status = "rejected"
+    elif action == "accept_anyway":
+        # Only an expired label can be accepted as a mark-down; accepting an
+        # unmatched or no-order label this way would file it as expired stock.
+        if label.match_status != "expired":
+            return jsonify({"error": "'accept_anyway' only applies to an expired label"}), 409
+        label.match_status = "accepted_expired"
+    elif action == "reassign":
+        try:
+            item_id = uuid.UUID(str((payload or {}).get("order_item_id")))
+        except ValueError:
+            item_id = None
+        item = db.session.get(OrderItem, item_id) if item_id else None
+        if item is None or item.order_id != order_id:
+            return jsonify({"error": "'order_item_id' must reference a line item on this order"}), 400
+        label.matched_order_item_id = item.id
+        label.match_status = "matched"
+
+    db.session.commit()
+
+    if _wants_json():
+        return jsonify(label.to_dict())
+    return redirect(url_for("v2.receiving", order_id=order_id))
+
+
+@v2_bp.route("/scan", methods=["GET"])
+def camera():
+    mode = request.args.get("mode", "order")
+    if mode not in ("order", "label", "image"):
+        mode = "order"
+
+    order = None
+    if mode == "label":
+        order_id = request.args.get("order_id", type=uuid.UUID)
+        order = db.session.get(SupplierOrder, order_id) if order_id else None
+        if order is None:
+            abort(404)
+
+    if mode == "order":
+        form_action = url_for("v2.upload_order")
+        file_field, accept = "document", "image/*,.pdf"
+        back_url = url_for("v2.dock")
+    elif mode == "label":
+        form_action = url_for("v2.upload_label", order_id=order.id)
+        file_field, accept = "image", "image/*"
+        back_url = url_for("v2.receiving", order_id=order.id)
+    else:
+        form_action = url_for("scans.scan")
+        file_field, accept = "image", "image/*"
+        back_url = url_for("v2.dock")
+
+    return render_template(
+        "v2/camera.html",
+        mode=mode,
+        order=order,
+        form_action=form_action,
+        file_field=file_field,
+        accept=accept,
+        back_url=back_url,
+    )
+
+
+@v2_bp.route("/orders/scan", methods=["POST"])
+def upload_order():
+    file = request.files.get("document")
+    if file is None or file.filename == "":
+        abort(400)
+
+    try:
+        order = create_order_from_upload(file)
+    except HttpResponseError:
+        abort(502)
+
+    return redirect(url_for("v2.order_scan", order_id=order.id))
+
+
+def _order_date_confidence(order):
+    documents = (order.raw_result or {}).get("documents") or []
+    if not documents:
+        return None
+    field = (documents[0].get("fields") or {}).get("InvoiceDate")
+    return field.get("confidence") if field else None
+
+
+def _item_name_confidence(item):
+    if not item.raw_line:
+        return None
+    field = item.raw_line.get("Description")
+    return field.get("confidence") if field else None
+
+
+@v2_bp.route("/orders/<uuid:order_id>/scan", methods=["GET"])
+def order_scan(order_id):
+    order = db.session.get(SupplierOrder, order_id)
+    if order is None:
+        abort(404)
+
+    items = []
+    low_confidence_count = 0
+    for item in order.items:
+        confidence = _item_name_confidence(item)
+        if confidence is not None and confidence < CONFIDENCE_FLAG_THRESHOLD:
+            low_confidence_count += 1
+        items.append({"item": item, "name_confidence": confidence})
+
+    return render_template(
+        "v2/order_scan.html",
+        back_url=url_for("v2.camera", mode="order"),
+        order=order,
+        order_date_confidence=_order_date_confidence(order),
+        items=items,
+        low_confidence_count=low_confidence_count,
+        confidence_threshold=CONFIDENCE_FLAG_THRESHOLD,
+    )
+
+
+@v2_bp.route("/orders/<uuid:order_id>/labels/scan", methods=["POST"])
+def upload_label(order_id):
+    order = db.session.get(SupplierOrder, order_id)
+    if order is None:
+        abort(404)
+
+    file = request.files.get("image")
+    if file is None or file.filename == "":
+        abort(400)
+
+    try:
+        label = create_label_from_upload(order, file)
+    except HttpResponseError:
+        abort(502)
+
+    return redirect(url_for("v2.label_result", order_id=order_id, label_id=label.id))
+
+
+@v2_bp.route("/orders/<uuid:order_id>/labels/<uuid:label_id>", methods=["GET"])
+def label_result(order_id, label_id):
+    label = db.session.get(ProductLabel, label_id)
+    if label is None or label.order_id != order_id:
+        abort(404)
+
+    shelf_life_days = (label.expiration_date - date.today()).days if label.expiration_date else None
+
+    return render_template(
+        "v2/label_result.html",
+        back_url=url_for("v2.camera", mode="label", order_id=order_id),
+        label=label,
+        matched_item=label.matched_item,
+        shelf_life_days=shelf_life_days,
+    )
+
+
+@v2_bp.route("/orders/<uuid:order_id>/labels/<uuid:label_id>/accept", methods=["POST"])
+def accept_label(order_id, label_id):
+    label = db.session.get(ProductLabel, label_id)
+    if label is None or label.order_id != order_id:
+        abort(404)
+
+    quantity = request.form.get("received_quantity", type=float)
+    if quantity is not None:
+        label.received_quantity = quantity
+    db.session.commit()
+
+    return redirect(url_for("v2.camera", mode="label", order_id=order_id))
+
+
+@v2_bp.route("/products/forecast", methods=["GET"])
+def forecast_index():
+    """No product picked yet — jump to whichever product last got a forecast,
+    same "show an example rather than nothing" default v1's forecast
+    dashboard uses.
+    """
+    picked = request.args.get("product_id", type=uuid.UUID)
+    if picked is not None:
+        return redirect(url_for("v2.forecast", product_id=picked))
+
+    latest = ProductForecast.query.order_by(ProductForecast.predicted_at.desc()).first()
+    if latest is not None:
+        return redirect(url_for("v2.forecast", product_id=latest.product_id))
+
+    any_product = Product.query.order_by(Product.canonical_name.asc()).first()
+    if any_product is not None:
+        return redirect(url_for("v2.forecast", product_id=any_product.id))
+
+    return render_template(
+        "v2/forecast.html", active_tab="forecast", today=_today_label(), product=None, products=[]
+    )
+
+
+def _order_history_chart(history, forecast_value, forecast_low, forecast_high, width=560, height=190, pad_x=28, pad_y=24):
+    """Actual order quantities over time for one product, plus one appended
+    forecast point with an optional ± error bar. Distinct from
+    products._line_chart (v1), which charts *forecast* history over time —
+    this charts real *order* history, which is what the design's "Quantity
+    ordered" chart shows.
+    """
+    if not history:
+        return None
+
+    values = [float(row.quantity) for row in history]
+    all_values = values + ([forecast_value] if forecast_value is not None else [])
+    lo, hi = min(all_values), max(all_values)
+    span = (hi - lo) or 1.0
+
+    count = len(values) + (1 if forecast_value is not None else 0)
+    step = (width - 2 * pad_x) / (count - 1) if count > 1 else 0
+
+    def y_for(value):
+        return round(height - pad_y - ((value - lo) / span) * (height - 2 * pad_y), 1)
+
+    points = [
+        {
+            "x": round(pad_x + i * step, 1),
+            "y": y_for(float(row.quantity)),
+            "value": float(row.quantity),
+            "label": row.order_date.strftime("%d %b") if row.order_date else "—",
+        }
+        for i, row in enumerate(history)
+    ]
+
+    forecast_point = None
+    range_band = None
+    if forecast_value is not None:
+        x = round(pad_x + len(values) * step, 1)
+        forecast_point = {"x": x, "y": y_for(forecast_value), "value": forecast_value}
+        if forecast_low is not None and forecast_high is not None:
+            range_band = {"x": x, "top": y_for(forecast_high), "bottom": y_for(forecast_low)}
+
+    return {
+        "width": width,
+        "height": height,
+        "points": points,
+        "polyline": " ".join(f"{p['x']},{p['y']}" for p in points),
+        "forecast_point": forecast_point,
+        "range_band": range_band,
+    }
+
+
+def _forecast_context(product) -> dict:
+    """Everything a per-product forecast view needs — shared by the mobile
+    Forecast tab and the desktop Forecasts detail page so the two never
+    drift apart on what "the forecast" for a product actually is.
+    """
+    history = product_history(product.id)
+    latest_forecast = (
+        ProductForecast.query.filter_by(product_id=product.id).order_by(ProductForecast.predicted_at.desc()).first()
+    )
+    baseline = baseline_from_history(history)
+    range_ = range_from_history(history)
+    forecast_value = float(latest_forecast.predicted_quantity) if latest_forecast else baseline
+
+    chart = _order_history_chart(
+        history,
+        forecast_value,
+        (forecast_value - range_) if (forecast_value is not None and range_) else None,
+        (forecast_value + range_) if (forecast_value is not None and range_) else None,
+    )
+
+    return {
+        "product": product,
+        "latest_forecast": latest_forecast,
+        "baseline": baseline,
+        "forecast_value": forecast_value,
+        "range_": range_,
+        "chart": chart,
+        "recent_orders": list(reversed(history[-8:])),
+        "window": DEFAULT_WINDOW,
+    }
+
+
+@v2_bp.route("/products/<uuid:product_id>/forecast", methods=["GET"])
+def forecast(product_id):
+    product = db.session.get(Product, product_id)
+    if product is None:
+        abort(404)
+
+    products_for_switcher = Product.query.order_by(Product.canonical_name.asc()).limit(200).all()
+
+    return render_template(
+        "v2/forecast.html",
+        active_tab="forecast",
+        today=_today_label(),
+        products=products_for_switcher,
+        **_forecast_context(product),
+    )
+
+
+def _product_forecast_rows(limit=None):
+    """One row per product with enough order history to forecast from —
+    used by both the manager dashboard's "What to reorder" teaser and the
+    full desktop Forecasts table.
+    """
+    products = Product.query.order_by(Product.canonical_name.asc()).limit(500).all()
+    product_ids = [product.id for product in products]
+    histories = product_histories(product_ids)
+    latest_forecasts = _latest_forecasts([pid for pid in product_ids if len(histories.get(pid, [])) >= 2])
+
+    rows = []
+    for product in products:
+        history = histories.get(product.id, [])
+        if len(history) < 2:
+            continue
+        latest_forecast = latest_forecasts.get(product.id)
+        baseline = baseline_from_history(history)
+        rows.append(
+            {
+                "product": product,
+                "sparkline": _sparkline([float(row.quantity) for row in history[-8:]]),
+                "method": latest_forecast.method if latest_forecast else "baseline",
+                "baseline": baseline,
+                "suggested": float(latest_forecast.predicted_quantity) if latest_forecast else baseline,
+                "range": range_from_history(history),
+            }
+        )
+        if limit is not None and len(rows) >= limit:
+            break
+    return rows
+
+
+def _latest_forecasts(product_ids) -> dict:
+    """{product_id: its most recent ProductForecast} in one query."""
+    if not product_ids:
+        return {}
+    latest = (
+        db.session.query(ProductForecast.product_id, func.max(ProductForecast.predicted_at).label("predicted_at"))
+        .filter(ProductForecast.product_id.in_(product_ids))
+        .group_by(ProductForecast.product_id)
+        .subquery()
+    )
+    forecasts = ProductForecast.query.join(
+        latest,
+        and_(
+            ProductForecast.product_id == latest.c.product_id,
+            ProductForecast.predicted_at == latest.c.predicted_at,
+        ),
+    ).all()
+    return {forecast.product_id: forecast for forecast in forecasts}
+
+
+def _sparkline(values, width=90, height=28, pad=3):
+    if len(values) < 2:
+        return None
+    lo, hi = min(values), max(values)
+    span = (hi - lo) or 1.0
+    step = (width - 2 * pad) / (len(values) - 1)
+    points = [
+        (round(pad + i * step, 1), round(height - pad - ((v - lo) / span) * (height - 2 * pad), 1))
+        for i, v in enumerate(values)
+    ]
+    return {
+        "width": width,
+        "height": height,
+        "polyline": " ".join(f"{x},{y}" for x, y in points),
+        "last": points[-1],
+    }
+
+
+@v2_bp.route("/dashboard", methods=["GET"])
+def dashboard():
+    # "Today" is the UTC day, matching the UTC midnight cutoff below and the
+    # UTC hours the activity bars bucket by. date.today() is the server's
+    # local date, which disagrees with UTC near midnight.
+    now = datetime.now(UTC)
+    today_start = datetime(now.year, now.month, now.day, tzinfo=UTC)
+
+    orders_today = SupplierOrder.query.filter(SupplierOrder.created_at >= today_start).all()
+    orders_today_open = 0
+    orders_today_reconciled = 0
+    lines_ordered_today = 0
+    lines_received_today = 0
+    for order in orders_today:
+        summary = reconciliation_summary(order)
+        lines_ordered_today += summary["total_items"]
+        lines_received_today += summary["matched_items"]
+        if order_status(order, summary)["tone"] == "success":
+            orders_today_reconciled += 1
+        else:
+            orders_today_open += 1
+
+    open_exceptions = (
+        ProductLabel.query.filter(ProductLabel.match_status.in_(OPEN_EXCEPTION_STATUSES))
+        .order_by(ProductLabel.created_at.desc())
+        .all()
+    )
+    exception_breakdown = Counter(label.match_status for label in open_exceptions)
+    exceptions_queue = [{"label": label, "age": _age(label, now)} for label in open_exceptions[:8]]
+
+    labels_today = (
+        ProductLabel.query.filter(ProductLabel.created_at >= today_start)
+        .order_by(ProductLabel.created_at.desc())
+        .all()
+    )
+    scores_today = [label.match_score for label in labels_today if label.match_score is not None]
+    median_score = round(statistics.median(scores_today)) if scores_today else None
+    counts_by_hour = Counter(label.created_at.astimezone(UTC).hour for label in labels_today)
+    busiest_hour = max(counts_by_hour, key=counts_by_hour.get) if counts_by_hour else None
+    activity_bars = [{"hour": h, "count": counts_by_hour.get(h, 0)} for h in range(6, 22)]
+    max_hourly_count = max((bar["count"] for bar in activity_bars), default=0)
+
+    product_rows = _product_forecast_rows(limit=20)
+
+    return render_template(
+        "v2/dashboard.html",
+        **_desktop_context("overview"),
+        today_full=now.strftime("%A %d %B %Y · %H:%M"),
+        user_initials="BD",
+        user_name="Backdock",
+        orders_today_count=len(orders_today),
+        orders_today_open=orders_today_open,
+        orders_today_reconciled=orders_today_reconciled,
+        lines_ordered_today=lines_ordered_today,
+        lines_received_today=lines_received_today,
+        exceptions_queue=exceptions_queue,
+        open_exceptions_total=len(open_exceptions),
+        exception_breakdown=exception_breakdown,
+        labels_today_count=len(labels_today),
+        median_score=median_score,
+        busiest_hour=busiest_hour,
+        activity_bars=activity_bars,
+        max_hourly_count=max_hourly_count,
+        recent_activity=labels_today[:5],
+        product_rows=product_rows,
+    )
+
+
+DESKTOP_ORDER_FILTERS = {
+    "attention": lambda status: status["tone"] in ("warning", "danger"),
+    "awaiting": lambda status: status["label"] == "Awaiting labels",
+    "reconciled": lambda status: status["tone"] == "success",
+}
+DESKTOP_ORDERS_PER_PAGE = 12
+
+
+@v2_bp.route("/desktop/orders", methods=["GET"])
+def orders_desktop():
+    all_orders = SupplierOrder.query.order_by(SupplierOrder.created_at.desc()).limit(300).all()
+
+    rows = []
+    counts = {"all": 0, "attention": 0, "awaiting": 0, "reconciled": 0}
+    for order in all_orders:
+        summary = reconciliation_summary(order)
+        status = order_status(order, summary)
+        counts["all"] += 1
+        for key, predicate in DESKTOP_ORDER_FILTERS.items():
+            if predicate(status):
+                counts[key] += 1
+        rows.append({"order": order, "reconciliation": summary, "status": status})
+
+    query = request.args.get("q", "").strip().lower()
+    if query:
+        rows = [
+            row
+            for row in rows
+            if query in (row["order"].supplier_name or "").lower()
+            or query in (row["order"].order_number or "").lower()
+        ]
+
+    active_filter = request.args.get("filter", "all")
+    predicate = DESKTOP_ORDER_FILTERS.get(active_filter)
+    if predicate:
+        rows = [row for row in rows if predicate(row["status"])]
+
+    page = max(request.args.get("page", default=1, type=int), 1)
+    total = len(rows)
+    start = (page - 1) * DESKTOP_ORDERS_PER_PAGE
+    page_rows = rows[start : start + DESKTOP_ORDERS_PER_PAGE]
+
+    return render_template(
+        "v2/desktop_orders.html",
+        **_desktop_context("orders"),
+        rows=page_rows,
+        counts=counts,
+        active_filter=active_filter,
+        query=request.args.get("q", ""),
+        page=page,
+        per_page=DESKTOP_ORDERS_PER_PAGE,
+        total=total,
+        range_start=start + 1 if page_rows else 0,
+        range_end=start + len(page_rows),
+        has_prev=page > 1,
+        has_next=start + DESKTOP_ORDERS_PER_PAGE < total,
+    )
+
+
+@v2_bp.route("/desktop/orders/<uuid:order_id>", methods=["GET"])
+def order_detail_desktop(order_id):
+    order = db.session.get(SupplierOrder, order_id)
+    if order is None:
+        abort(404)
+
+    summary = reconciliation_summary(order)
+    missing_count = len(summary["missing_items"])
+    expired_count = sum(1 for label in order.labels if label.match_status == "expired")
+    no_order_count = sum(1 for label in order.labels if label.match_status == "no_order")
+    unmatched_count = sum(1 for label in order.labels if label.match_status == "unmatched")
+
+    return render_template(
+        "v2/desktop_order_detail.html",
+        **_desktop_context("orders"),
+        order=order,
+        status=order_status(order, summary),
+        summary=summary,
+        missing_count=missing_count,
+        expired_count=expired_count,
+        no_order_count=no_order_count,
+        unmatched_count=unmatched_count,
+        labels=sorted(order.labels, key=lambda label: label.created_at, reverse=True),
+    )
+
+
+@v2_bp.route("/desktop/orders/scan", methods=["GET", "POST"])
+def order_scan_desktop():
+    if request.method == "GET":
+        return render_template("v2/desktop_order_scan_upload.html", **_desktop_context("orders"))
+
+    file = request.files.get("document")
+    if file is None or file.filename == "":
+        abort(400)
+
+    try:
+        order = create_order_from_upload(file)
+    except HttpResponseError:
+        abort(502)
+
+    return redirect(url_for("v2.order_review_desktop", order_id=order.id))
+
+
+def _field_confidence_dot_class(confidence):
+    if confidence is None:
+        return None
+    return "matched" if confidence >= CONFIDENCE_FLAG_THRESHOLD else "attention"
+
+
+def _document_page_boxes(order):
+    """Bounding boxes for the header fields + line items, as % offsets over
+    the page — real Document Intelligence boundingRegions/polygon data, not
+    approximated. Only meaningful when the source document is an image (see
+    plan: a PDF page can't be raster-rendered here, so no overlay for those)
+    and only when the raw response actually carries polygons (synthetic /
+    seeded orders mostly won't).
+    """
+    documents = (order.raw_result or {}).get("documents") or []
+    pages = (order.raw_result or {}).get("pages") or []
+    if not documents or not pages:
+        return []
+
+    page = pages[0]
+    page_w, page_h = page.get("width"), page.get("height")
+    if not page_w or not page_h:
+        return []
+
+    def box_pct(field):
+        regions = (field or {}).get("boundingRegions") or []
+        if not regions:
+            return None
+        polygon = regions[0].get("polygon") or []
+        if len(polygon) < 8:
+            return None
+        xs, ys = polygon[0::2], polygon[1::2]
+        return {
+            "left": round(min(xs) / page_w * 100, 2),
+            "top": round(min(ys) / page_h * 100, 2),
+            "width": round((max(xs) - min(xs)) / page_w * 100, 2),
+            "height": round((max(ys) - min(ys)) / page_h * 100, 2),
+        }
+
+    fields = documents[0].get("fields") or {}
+    boxes = []
+    for label, key in (("Supplier", "VendorName"), ("Order number", "PurchaseOrder"), ("Order date", "InvoiceDate")):
+        field = fields.get(key)
+        box = box_pct(field)
+        if box:
+            confidence = field.get("confidence")
+            boxes.append({**box, "label": label, "confidence": confidence, "tone": _field_confidence_dot_class(confidence)})
+
+    for i, item in enumerate(fields.get("Items", {}).get("valueArray") or []):
+        description = ((item.get("valueObject") or {}).get("Description")) or {}
+        box = box_pct(description)
+        if box:
+            confidence = description.get("confidence")
+            boxes.append(
+                {**box, "label": f"Line {i + 1}", "confidence": confidence, "tone": _field_confidence_dot_class(confidence)}
+            )
+
+    return boxes
+
+
+@v2_bp.route("/desktop/orders/<uuid:order_id>/review", methods=["GET"])
+def order_review_desktop(order_id):
+    order = db.session.get(SupplierOrder, order_id)
+    if order is None:
+        abort(404)
+
+    items = []
+    low_confidence_count = 0
+    for item in order.items:
+        confidence = _item_name_confidence(item)
+        if confidence is not None and confidence < CONFIDENCE_FLAG_THRESHOLD:
+            low_confidence_count += 1
+        items.append({"item": item, "name_confidence": confidence})
+
+    is_image = not order.blob_name.lower().endswith(".pdf")
+
+    return render_template(
+        "v2/desktop_order_scan.html",
+        **_desktop_context("orders"),
+        order=order,
+        order_date_confidence=_order_date_confidence(order),
+        items=items,
+        low_confidence_count=low_confidence_count,
+        confidence_threshold=CONFIDENCE_FLAG_THRESHOLD,
+        is_image=is_image,
+        boxes=_document_page_boxes(order) if is_image else [],
+    )
+
+
+@v2_bp.route("/desktop/exceptions", methods=["GET"])
+def exceptions_desktop():
+    open_exceptions = (
+        ProductLabel.query.filter(ProductLabel.match_status.in_(OPEN_EXCEPTION_STATUSES))
+        .order_by(ProductLabel.created_at.desc())
+        .limit(200)
+        .all()
+    )
+    now = datetime.now(UTC)
+    rows = [{"label": label, "age": _age(label, now)} for label in open_exceptions]
+
+    return render_template("v2/desktop_exceptions.html", **_desktop_context("exceptions"), rows=rows)
+
+
+@v2_bp.route("/desktop/products", methods=["GET"])
+def products_desktop():
+    products = Product.query.order_by(Product.canonical_name.asc()).limit(500).all()
+    with_history = {
+        product_id
+        for (product_id,) in db.session.query(OrderItem.product_id)
+        .filter(OrderItem.product_id.in_([product.id for product in products]), OrderItem.quantity.isnot(None))
+        .distinct()
+    }
+    rows = [{"product": product, "has_history": product.id in with_history} for product in products]
+
+    return render_template("v2/desktop_products.html", **_desktop_context("products"), rows=rows)
+
+
+@v2_bp.route("/desktop/forecasts", methods=["GET"])
+def forecasts_desktop():
+    return render_template(
+        "v2/desktop_forecasts.html", **_desktop_context("forecasts"), product_rows=_product_forecast_rows()
+    )
+
+
+@v2_bp.route("/desktop/forecasts/<uuid:product_id>", methods=["GET"])
+def forecast_desktop(product_id):
+    product = db.session.get(Product, product_id)
+    if product is None:
+        abort(404)
+
+    return render_template(
+        "v2/desktop_forecast_detail.html", **_desktop_context("forecasts"), **_forecast_context(product)
+    )
+
+
+@v2_bp.route("/desktop/scans", methods=["GET"])
+def scans_desktop():
+    scans = Scan.query.order_by(Scan.created_at.desc()).limit(40).all()
+    orders_with_docs = SupplierOrder.query.order_by(SupplierOrder.created_at.desc()).limit(40).all()
+    labels = (
+        ProductLabel.query.join(SupplierOrder).order_by(ProductLabel.created_at.desc()).limit(40).all()
+    )
+
+    uploads = sorted(
+        chain(
+            (
+                {
+                    "kind": "scan",
+                    "title": scan.source_filename,
+                    "subtitle": scan.caption or "Image scan",
+                    "created_at": scan.created_at,
+                    "is_image": scan.content_type.startswith("image/"),
+                    "url": url_for("scans.get_scan_image", scan_id=scan.id),
+                }
+                for scan in scans
+            ),
+            (
+                {
+                    "kind": "order",
+                    "title": order.order_number or "Supplier order",
+                    "subtitle": order.supplier_name or "Unknown supplier",
+                    "created_at": order.created_at,
+                    "is_image": not order.blob_name.lower().endswith(".pdf"),
+                    "url": url_for("orders.get_order_document", order_id=order.id),
+                }
+                for order in orders_with_docs
+            ),
+            (
+                {
+                    "kind": "label",
+                    "title": label.product_name or "Product label",
+                    "subtitle": f"Order {label.order.order_number or label.order_id}",
+                    "created_at": label.created_at,
+                    "is_image": True,
+                    "url": url_for("labels.get_label_image", order_id=label.order_id, label_id=label.id),
+                }
+                for label in labels
+            ),
+        ),
+        key=lambda item: item["created_at"],
+        reverse=True,
+    )[:40]
+
+    return render_template("v2/desktop_scans.html", **_desktop_context("scans"), uploads=uploads)
+
+
+@v2_bp.route("/style-tile", methods=["GET"])
+def style_tile():
+    return render_template("v2/style_tile.html")

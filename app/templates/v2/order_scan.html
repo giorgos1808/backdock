@@ -1,0 +1,72 @@
+{% extends "v2/base_flow.html" %}
+
+{% block title %}Review extraction — Backdock{% endblock %}
+{% block flow_title %}Review extraction{% endblock %}
+{% block topbar_action %}<a style="font-size: 13px; font-weight: 500; color: var(--bd-muted);" href="{{ back_url }}">Re-scan</a>{% endblock %}
+
+{% block content %}
+<div style="padding: 4px 20px 16px;">
+  <h2 class="bd-display" style="font-size: 24px;">Supplier order</h2>
+  <div class="bd-subtle" style="padding-top: 3px;">prebuilt-invoice &middot; {{ order.items | length }} line{{ "s" if order.items | length != 1 else "" }} found</div>
+</div>
+
+<div class="bd-content" style="padding-top: 0; gap: 0;">
+  <a class="bd-row" style="border-top: none; padding: 14px 0;" href="{{ url_for('orders.get_order_document', order_id=order.id) }}" target="_blank" rel="noopener">
+    <svg width="28" height="34" viewBox="0 0 24 24" fill="none" stroke="var(--bd-muted)" stroke-width="1.6"><rect x="3" y="2" width="18" height="20" rx="2"></rect><path d="M7 7h10M7 11h10M7 15h6"></path></svg>
+    <div class="bd-row__body">
+      <span class="bd-row__title">{{ order.blob_name }}</span>
+      <span class="bd-row__meta">scanned {{ order.created_at.strftime("%H:%M") }}</span>
+    </div>
+    <span style="font-size: 13px; font-weight: 600; color: var(--bd-steel);">View</span>
+  </a>
+
+  <div class="bd-list" style="margin-top: 4px;">
+    <div class="bd-row">
+      <span class="bd-subtle" style="width: 110px; flex: none;">Supplier</span>
+      <span class="bd-row__title" style="flex-grow: 1;">{{ order.supplier_name or "Not detected" }}</span>
+    </div>
+    <div class="bd-row">
+      <span class="bd-subtle" style="width: 110px; flex: none;">Order number</span>
+      <span class="bd-row__title" style="flex-grow: 1;">{{ order.order_number or "Not detected" }}</span>
+    </div>
+    <div class="bd-row {{ 'bd-row--tint-attention' if order_date_confidence is not none and order_date_confidence < confidence_threshold }}">
+      <span class="bd-subtle" style="width: 110px; flex: none;">Order date</span>
+      <span class="bd-row__title" style="flex-grow: 1;">{{ order.order_date.strftime("%d %b %Y") if order.order_date else "Not detected" }}</span>
+      {% if order_date_confidence is not none and order_date_confidence < confidence_threshold %}
+      <span style="font-size: 12px; font-weight: 600; color: var(--bd-attention);">{{ "%.2f" | format(order_date_confidence) }}</span>
+      {% endif %}
+    </div>
+  </div>
+
+  <div class="bd-flex" style="align-items: baseline; justify-content: space-between; padding: 16px 0 8px;">
+    <span class="bd-eyebrow">Line items &middot; {{ order.items | length }}</span>
+    {% if low_confidence_count %}
+    <span style="font-size: 12px; font-weight: 600; color: var(--bd-attention);">{{ low_confidence_count }} below {{ confidence_threshold }}</span>
+    {% endif %}
+  </div>
+
+  <div class="bd-list">
+    {% for row in items %}
+    {% set low = row.name_confidence is not none and row.name_confidence < confidence_threshold %}
+    <div class="bd-row {{ 'bd-row--tint-attention' if low }}">
+      <div class="bd-row__body">
+        <span class="bd-row__title" style="{{ 'border-bottom: 2px dotted var(--bd-attention);' if low }} display: inline-block;">{{ row.item.product_name }}</span>
+        {% if low %}
+        <span class="bd-row__meta" style="color: var(--bd-attention);">name {{ "%.2f" | format(row.name_confidence) }} &middot; tap to correct</span>
+        {% elif row.item.unit_price %}
+        <span class="bd-row__meta">&euro;{{ "%.2f" | format(row.item.unit_price) }} each</span>
+        {% endif %}
+      </div>
+      <span class="bd-display" style="font-size: 17px;">{{ row.item.quantity | int if row.item.quantity is not none else "—" }}</span>
+    </div>
+    {% endfor %}
+  </div>
+</div>
+{% endblock %}
+
+{% block actionbar %}
+<div class="bd-actionbar">
+  <a class="bd-btn bd-btn--primary" href="{{ url_for('v2.receiving', order_id=order.id) }}">Confirm {{ order.items | length }} lines</a>
+  <span class="bd-caption" style="text-align: center;">Confirming opens a receiving session for this order.</span>
+</div>
+{% endblock %}

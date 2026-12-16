@@ -1,0 +1,52 @@
+{% extends "v2/base_desktop.html" %}
+
+{% block title %}Forecasts — Backdock{% endblock %}
+{% block page_title %}Forecasts{% endblock %}
+
+{% block content %}
+<div class="bd-card" style="padding: 0; flex-grow: 1; display: flex; flex-direction: column; overflow: auto;">
+  <div class="bd-flex" style="align-items: baseline; gap: 10px; padding: 15px 18px 12px;">
+    <span class="bd-h3">What to reorder</span>
+    <span class="bd-caption">forecast per product, ranked by name</span>
+  </div>
+  {% if product_rows %}
+  <table class="bd-table">
+    <thead>
+      <tr>
+        <th>Product</th><th>Last 8 orders</th><th>Method</th>
+        <th style="text-align: right;">Baseline</th><th style="text-align: right;">Suggested</th><th style="text-align: right;">Range</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for row in product_rows %}
+      <tr>
+        <td style="font-weight: 500;">
+          <a href="{{ url_for('v2.forecast_desktop', product_id=row.product.id) }}">{{ row.product.canonical_name }}</a>
+        </td>
+        <td>
+          {% if row.sparkline %}
+          <svg viewBox="0 0 {{ row.sparkline.width }} {{ row.sparkline.height }}" width="{{ row.sparkline.width }}" height="{{ row.sparkline.height }}" style="display: block;">
+            <polyline points="{{ row.sparkline.polyline }}" fill="none" stroke="var(--bd-steel)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></polyline>
+            <circle cx="{{ row.sparkline.last[0] }}" cy="{{ row.sparkline.last[1] }}" r="3" fill="var(--bd-steel)"></circle>
+          </svg>
+          {% endif %}
+        </td>
+        <td>
+          {% if row.method.startswith("ml:") %}
+          <span class="bd-chip" style="color: var(--bd-steel-dark); background: var(--bd-tint-steel-bg);">{{ row.method }}</span>
+          {% else %}
+          <span class="bd-chip bd-chip--neutral">baseline</span>
+          {% endif %}
+        </td>
+        <td style="text-align: right; color: var(--bd-ink-2);">{{ "%.1f" | format(row.baseline) if row.baseline is not none else "—" }}</td>
+        <td style="text-align: right;" class="bd-display">{{ "%.1f" | format(row.suggested) if row.suggested is not none else "—" }}</td>
+        <td style="text-align: right; color: var(--bd-ink-2);">{{ "&plusmn; %.1f" | format(row.range) | safe if row.range is not none else "—" }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <div class="bd-empty">Not enough order history yet to forecast anything.</div>
+  {% endif %}
+</div>
+{% endblock %}

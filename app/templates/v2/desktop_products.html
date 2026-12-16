@@ -1,0 +1,34 @@
+{% extends "v2/base_desktop.html" %}
+
+{% block title %}Products — Backdock{% endblock %}
+{% block page_title %}Products{% endblock %}
+
+{% block content %}
+<div class="bd-card" style="padding: 0; flex-grow: 1; display: flex; flex-direction: column; overflow: auto;">
+  {% if rows %}
+  <table class="bd-table">
+    <thead>
+      <tr><th>Product</th><th>Category</th><th>Unit</th><th></th></tr>
+    </thead>
+    <tbody>
+      {% for row in rows %}
+      <tr>
+        <td style="font-weight: 500;">{{ row.product.canonical_name }}</td>
+        <td style="color: var(--bd-ink-2);">{{ row.product.category or "—" }}</td>
+        <td style="color: var(--bd-ink-2);">{{ row.product.unit_of_measure or "—" }}</td>
+        <td style="text-align: right;">
+          {% if row.has_history %}
+          <a style="font-weight: 600;" href="{{ url_for('v2.forecast_desktop', product_id=row.product.id) }}">Forecast &rarr;</a>
+          {% else %}
+          <span class="bd-caption">No order history</span>
+          {% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <div class="bd-empty">No products yet. Scan a supplier order to start building the catalogue.</div>
+  {% endif %}
+</div>
+{% endblock %}

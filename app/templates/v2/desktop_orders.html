@@ -1,0 +1,83 @@
+{% extends "v2/base_desktop.html" %}
+
+{% block title %}Orders — Backdock{% endblock %}
+{% block page_title %}Orders{% endblock %}
+
+{% block topbar_extra %}
+<form method="get" action="{{ url_for('v2.orders_desktop') }}" class="bd-flex bd-gap-8" style="align-items: center;">
+  {% if active_filter != 'all' %}<input type="hidden" name="filter" value="{{ active_filter }}">{% endif %}
+  <div class="bd-icon-btn bd-icon-btn--outline" style="width: 240px; justify-content: flex-start; gap: 9px; padding: 0 15px;">
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--bd-muted)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="6.5"></circle><path d="M16 16l4.5 4.5"></path></svg>
+    <input type="text" name="q" value="{{ query }}" placeholder="Supplier, order number&hellip;" style="border: none; background: transparent; font-size: 13px; color: var(--bd-ink); width: 100%; outline: none;">
+  </div>
+</form>
+<a class="bd-icon-btn" style="width: auto; padding: 0 17px; gap: 8px; background: var(--bd-steel); color: var(--bd-on-accent);" href="{{ url_for('v2.order_scan_desktop') }}">
+  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14"></path><path d="M5 12h14"></path></svg>
+  <span style="font-size: 13px; font-weight: 600;">Scan an order</span>
+</a>
+{% endblock %}
+
+{% block content %}
+<div class="bd-flex bd-gap-8" style="align-items: center;">
+  <a class="bd-filter {{ 'is-active' if active_filter == 'all' }}" href="{{ url_for('v2.orders_desktop', q=query) }}">All <span style="opacity: 0.7;">{{ counts.all }}</span></a>
+  <a class="bd-filter {{ 'is-active' if active_filter == 'attention' }}" href="{{ url_for('v2.orders_desktop', filter='attention', q=query) }}">Needs attention <span class="bd-filter__count">{{ counts.attention }}</span></a>
+  <a class="bd-filter {{ 'is-active' if active_filter == 'awaiting' }}" href="{{ url_for('v2.orders_desktop', filter='awaiting', q=query) }}">Awaiting labels <span style="opacity: 0.7;">{{ counts.awaiting }}</span></a>
+  <a class="bd-filter {{ 'is-active' if active_filter == 'reconciled' }}" href="{{ url_for('v2.orders_desktop', filter='reconciled', q=query) }}">Reconciled <span style="opacity: 0.7;">{{ counts.reconciled }}</span></a>
+</div>
+
+<div class="bd-card" style="padding: 0; flex-grow: 1; display: flex; flex-direction: column; overflow: hidden;">
+  {% if rows %}
+  <div style="overflow: auto; flex-grow: 1;">
+    <table class="bd-table">
+      <thead>
+        <tr><th>Supplier</th><th>Order</th><th>Scanned</th><th style="text-align: right;">Lines</th><th>Received</th><th>Status</th></tr>
+      </thead>
+      <tbody>
+        {% for row in rows %}
+        <tr class="{{ 'bd-row--tint-' ~ ('expired' if row.status.tone == 'danger' else 'attention') if row.status.tone in ('danger', 'warning') }}" style="cursor: pointer;" onclick="window.location.href='{{ url_for('v2.order_detail_desktop', order_id=row.order.id) }}'">
+          <td style="font-weight: 600;">{{ row.order.supplier_name or "Unknown supplier" }}</td>
+          <td style="color: var(--bd-ink-2);">{{ row.order.order_number or row.order.id }}</td>
+          <td style="color: var(--bd-muted);">{{ row.order.created_at.strftime("%d %b %H:%M") }}</td>
+          <td style="text-align: right; color: var(--bd-ink-2);">{{ row.reconciliation.total_items }}</td>
+          <td>
+            {% if row.reconciliation.total_items %}
+            <div class="bd-flex bd-gap-8" style="align-items: center;">
+              {% set flagged = row.reconciliation.problem_labels | length %}
+              {% set waiting = [row.reconciliation.total_items - row.reconciliation.matched_items - flagged, 0] | max %}
+              <div class="bd-progress" style="width: 108px; height: 5px;">
+                <div class="bd-progress__seg--matched" style="flex-grow: {{ row.reconciliation.matched_items or 0.0001 }};"></div>
+                <div class="bd-progress__seg--expired" style="flex-grow: {{ flagged or 0.0001 }};"></div>
+                <div class="bd-progress__seg--waiting" style="flex-grow: {{ waiting or 0.0001 }};"></div>
+              </div>
+              <span class="bd-caption">{{ row.reconciliation.matched_items }} of {{ row.reconciliation.total_items }}</span>
+            </div>
+            {% else %}
+            <span class="bd-caption">Nothing extracted &mdash; re-scan</span>
+            {% endif %}
+          </td>
+          <td><span class="bd-chip bd-chip--{{ row.status.tone }}">{{ row.status.label }}</span></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <div class="bd-flex" style="align-items: center; justify-content: space-between; padding: 12px 20px; border-top: 1px solid var(--bd-line-soft);">
+    <span class="bd-caption">Showing {{ range_start }}&ndash;{{ range_end }} of {{ total }}</span>
+    <div class="bd-flex bd-gap-8">
+      {% if has_prev %}
+      <a class="bd-icon-btn bd-icon-btn--outline" style="width: 32px; height: 32px;" href="{{ url_for('v2.orders_desktop', filter=active_filter, q=query, page=page - 1) }}">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"></path></svg>
+      </a>
+      {% endif %}
+      {% if has_next %}
+      <a class="bd-icon-btn bd-icon-btn--outline" style="width: 32px; height: 32px;" href="{{ url_for('v2.orders_desktop', filter=active_filter, q=query, page=page + 1) }}">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6"></path></svg>
+      </a>
+      {% endif %}
+    </div>
+  </div>
+  {% else %}
+  <div class="bd-empty">No orders match this filter.</div>
+  {% endif %}
+</div>
+{% endblock %}

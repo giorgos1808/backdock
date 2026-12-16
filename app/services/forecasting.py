@@ -25,6 +25,49 @@ def product_history(product_id):
     )
 
 
+def product_histories(product_ids) -> dict:
+    """product_history for many products in one query: {product_id: rows},
+    each list in the same order product_history returns. Products with no
+    history are absent from the dict. For list pages that would otherwise
+    run one history query per product.
+    """
+    if not product_ids:
+        return {}
+    rows = (
+        db.session.query(
+            OrderItem.product_id, SupplierOrder.order_date, OrderItem.quantity, SupplierOrder.supplier_name
+        )
+        .join(OrderItem, OrderItem.order_id == SupplierOrder.id)
+        .filter(OrderItem.product_id.in_(list(product_ids)), OrderItem.quantity.isnot(None))
+        .order_by(SupplierOrder.order_date.asc().nulls_first())
+        .all()
+    )
+    histories: dict = {}
+    for row in rows:
+        histories.setdefault(row.product_id, []).append(row)
+    return histories
+
+
+def baseline_from_history(history, window: int = DEFAULT_WINDOW) -> float | None:
+    """Rolling average of the last `window` quantities in an already-fetched
+    history (see baseline_forecast)."""
+    if not history:
+        return None
+    recent_quantities = [float(row.quantity) for row in history[-window:]]
+    return sum(recent_quantities) / len(recent_quantities)
+
+
+def range_from_history(history, window: int = DEFAULT_WINDOW) -> float | None:
+    """Sample standard deviation over an already-fetched history's rolling
+    window (see forecast_range)."""
+    recent = [float(row.quantity) for row in history[-window:]]
+    if len(recent) < 2:
+        return None
+    mean = sum(recent) / len(recent)
+    variance = sum((value - mean) ** 2 for value in recent) / (len(recent) - 1)
+    return variance**0.5
+
+
 def baseline_forecast(product_id, window: int = DEFAULT_WINDOW):
     """Rolling average of the product's last `window` order quantities.
 
@@ -33,12 +76,7 @@ def baseline_forecast(product_id, window: int = DEFAULT_WINDOW):
     decides what "no forecast possible" means (skip, 422, etc.), this just
     reports it.
     """
-    history = product_history(product_id)
-    if not history:
-        return None
-
-    recent_quantities = [float(row.quantity) for row in history[-window:]]
-    return sum(recent_quantities) / len(recent_quantities)
+    return baseline_from_history(product_history(product_id), window)
 
 
 def forecast_range(product_id, window: int = DEFAULT_WINDOW) -> float | None:
@@ -46,14 +84,7 @@ def forecast_range(product_id, window: int = DEFAULT_WINDOW) -> float | None:
     averages over — a real ± spread around the forecast, not an invented
     number. None when fewer than 2 data points exist (stdev undefined).
     """
-    history = product_history(product_id)
-    recent = [float(row.quantity) for row in history[-window:]]
-    if len(recent) < 2:
-        return None
-
-    mean = sum(recent) / len(recent)
-    variance = sum((value - mean) ** 2 for value in recent) / (len(recent) - 1)
-    return variance**0.5
+    return range_from_history(product_history(product_id), window)
 
 
 def _ml_forecast(history, window: int = DEFAULT_WINDOW) -> float | None:
@@ -97,8 +128,7 @@ def generate_forecast(product_id) -> ProductForecast | None:
         predicted_quantity = ml_prediction
         method = f"ml:{current_app.forecast_model.version}"
     else:
-        recent_quantities = [float(row.quantity) for row in history[-DEFAULT_WINDOW:]]
-        predicted_quantity = sum(recent_quantities) / len(recent_quantities)
+        predicted_quantity = baseline_from_history(history)
         method = "baseline"
 
     forecast = ProductForecast(product_id=product_id, predicted_quantity=predicted_quantity, method=method)

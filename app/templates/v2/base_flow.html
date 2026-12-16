@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Backdock{% endblock %}</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/v2.css') }}">
+  <style>body { margin: 0; }</style>
+  {% include "v2/_theme_head.html" %}
+</head>
+<body class="bd-app">
+<div class="bd-page">
+  <div class="bd-topbar">
+    <a class="bd-icon-btn" href="{{ back_url or url_for('v2.dock') }}" aria-label="Back">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"></path></svg>
+    </a>
+    <span class="bd-topbar__title">{% block flow_title %}{% endblock %}</span>
+    <span style="width: 40px;">{% block topbar_action %}{% endblock %}</span>
+  </div>
+
+  {% block content %}{% endblock %}
+
+  {% block actionbar %}{% endblock %}
+</div>
+</body>
+</html>

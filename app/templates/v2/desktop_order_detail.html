@@ -1,0 +1,151 @@
+{% extends "v2/base_desktop.html" %}
+
+{% block title %}{{ order.supplier_name or "Order" }} — Backdock{% endblock %}
+
+{% block topbar_left %}
+<div class="bd-flex-col" style="gap: 2px;">
+  <div class="bd-flex bd-gap-8" style="align-items: center; font-size: 12px; color: var(--bd-muted);">
+    <a href="{{ url_for('v2.orders_desktop') }}" style="color: var(--bd-muted);">Orders</a>
+    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="var(--bd-disabled)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6"></path></svg>
+    <span>{{ order.order_number or order.id }}</span>
+  </div>
+  <div class="bd-flex bd-gap-8" style="align-items: center;">
+    <span class="bd-display" style="font-size: 19px;">{{ order.supplier_name or "Unknown supplier" }}</span>
+    <span class="bd-chip bd-chip--{{ status.tone }}">{{ status.label }}</span>
+  </div>
+</div>
+{% endblock %}
+
+{% block topbar_extra %}
+<a class="bd-icon-btn bd-icon-btn--outline" style="width: auto; padding: 0 16px; gap: 8px;" href="{{ url_for('orders.get_order_document', order_id=order.id) }}" target="_blank" rel="noopener">
+  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--bd-ink-2)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"></path><path d="M7.5 10.5L12 15l4.5-4.5"></path><path d="M4 20h16"></path></svg>
+  <span style="font-size: 13px; font-weight: 500; color: var(--bd-ink-2);">Download</span>
+</a>
+<a class="bd-icon-btn" style="width: auto; padding: 0 17px; gap: 8px; background: var(--bd-steel); color: var(--bd-on-accent);" href="{{ url_for('v2.receiving', order_id=order.id) }}">
+  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="2.5" width="10" height="19" rx="2.5"></rect><path d="M11 18.5h2"></path></svg>
+  <span style="font-size: 13px; font-weight: 600;">Continue on phone</span>
+</a>
+{% endblock %}
+
+{% block content %}
+<div class="bd-flex bd-gap-12" style="align-items: flex-start; flex-grow: 1; overflow: hidden;">
+
+  <div style="width: 384px; flex: none; display: flex; flex-direction: column; gap: 16px;">
+    <div class="bd-card">
+      <div class="bd-flex" style="align-items: center; justify-content: space-between;">
+        <span class="bd-h3" style="font-size: 13px;">{{ order.blob_name }}</span>
+      </div>
+      <div style="height: 340px; margin-top: 12px; border-radius: 6px; background: var(--bd-sunk); display: flex; align-items: center; justify-content: center; overflow: hidden;">
+        {% if not order.blob_name.lower().endswith('.pdf') %}
+        <img src="{{ url_for('orders.get_order_document', order_id=order.id) }}" alt="{{ order.blob_name }}" style="width: 100%; height: 100%; object-fit: contain;">
+        {% else %}
+        <div class="bd-flex-col" style="align-items: center; gap: 8px; color: var(--bd-muted);">
+          <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="2" width="18" height="20" rx="2"></rect><path d="M7 7h10M7 11h10M7 15h6"></path></svg>
+          <span class="bd-caption">PDF document</span>
+        </div>
+        {% endif %}
+      </div>
+    </div>
+
+    <div class="bd-list">
+      <div class="bd-row"><span class="bd-caption" style="width: 108px; flex: none;">Order number</span><span style="font-size: 13px; font-weight: 500;">{{ order.order_number or "&mdash;" }}</span></div>
+      <div class="bd-row"><span class="bd-caption" style="width: 108px; flex: none;">Order date</span><span style="font-size: 13px; font-weight: 500;">{{ order.order_date.strftime("%d %b %Y") if order.order_date else "Not detected" }}</span></div>
+      <div class="bd-row"><span class="bd-caption" style="width: 108px; flex: none;">Scanned</span><span style="font-size: 13px; font-weight: 500;">{{ order.created_at.strftime("%d %b %H:%M") }}</span></div>
+      <div class="bd-row"><span class="bd-caption" style="width: 108px; flex: none;">Extraction</span><span style="font-size: 13px; font-weight: 500;">prebuilt-invoice</span></div>
+    </div>
+  </div>
+
+  <div class="bd-flex-col bd-gap-12" style="flex-grow: 1; overflow: hidden; height: 100%;">
+
+    <div class="bd-card" style="display: flex; align-items: center; gap: 28px;">
+      <div class="bd-flex-col" style="gap: 5px;">
+        <span class="bd-eyebrow">Reconciled</span>
+        <span class="bd-num-xl" style="font-size: 28px;">{{ summary.matched_items }}<small style="font-size: 16px;"> / {{ summary.total_items }}</small></span>
+      </div>
+      <div class="bd-flex-col" style="gap: 9px; flex-grow: 1;">
+        {% set flagged = summary.problem_labels | length %}
+        {% set waiting = [summary.total_items - summary.matched_items - flagged, 0] | max %}
+        <div class="bd-progress">
+          <div class="bd-progress__seg--matched" style="flex-grow: {{ summary.matched_items or 0.0001 }};"></div>
+          <div class="bd-progress__seg--expired" style="flex-grow: {{ flagged or 0.0001 }};"></div>
+          <div class="bd-progress__seg--waiting" style="flex-grow: {{ waiting or 0.0001 }};"></div>
+        </div>
+        <div class="bd-flex" style="gap: 20px; flex-wrap: wrap;">
+          <span class="bd-progress-legend__item"><span class="bd-progress-legend__dot" style="background: var(--bd-matched);"></span>{{ summary.matched_items }} matched</span>
+          {% if expired_count %}<span class="bd-progress-legend__item"><span class="bd-progress-legend__dot" style="background: var(--bd-expired);"></span>{{ expired_count }} expired</span>{% endif %}
+          {% if missing_count %}<span class="bd-progress-legend__item"><span class="bd-progress-legend__dot" style="background: var(--bd-disabled);"></span>{{ missing_count }} not yet received</span>{% endif %}
+          {% if unmatched_count %}<span class="bd-progress-legend__item"><span class="bd-progress-legend__dot" style="background: var(--bd-attention);"></span>{{ unmatched_count }} unmatched</span>{% endif %}
+          {% if no_order_count %}<span class="bd-progress-legend__item"><span class="bd-progress-legend__dot" style="background: var(--bd-attention);"></span>{{ no_order_count }} label with no line</span>{% endif %}
+        </div>
+      </div>
+    </div>
+
+    <div class="bd-card" style="padding: 0; display: flex; flex-direction: column; overflow: hidden; max-height: 260px;">
+      <div class="bd-flex" style="align-items: center; justify-content: space-between; padding: 14px 20px 11px;">
+        <span class="bd-h3" style="font-size: 14px;">Line items on the order</span>
+        <span class="bd-caption">{{ order.items | length }} extracted</span>
+      </div>
+      <div style="overflow: auto;">
+        <table class="bd-table">
+          <thead><tr><th>Product</th><th style="text-align: right;">Qty</th><th style="text-align: right;">Unit</th><th>Received</th></tr></thead>
+          <tbody>
+            {% for item in order.items %}
+            {% set matching_label = labels | selectattr("matched_order_item_id", "equalto", item.id) | first %}
+            <tr {% if matching_label and matching_label.match_status == 'expired' %}class="bd-row--tint-expired"{% endif %}>
+              <td style="font-weight: 500;">{{ item.product_name }}</td>
+              <td style="text-align: right; color: var(--bd-ink-2);">{{ item.quantity | int if item.quantity is not none else "&mdash;" }}</td>
+              <td style="text-align: right; color: var(--bd-ink-2);">{% if item.unit_price %}&euro;{{ "%.2f" | format(item.unit_price) }}{% else %}&mdash;{% endif %}</td>
+              <td>
+                {% if matching_label %}
+                <div class="bd-flex bd-gap-8" style="align-items: center;">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="{{ 'var(--bd-expired)' if matching_label.match_status == 'expired' else 'var(--bd-matched)' }}" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12.6l5 5L20 6.6"></path></svg>
+                  <span style="font-size: 12px; font-weight: 500; color: {{ 'var(--bd-expired)' if matching_label.match_status == 'expired' else 'var(--bd-matched)' }};">
+                    {% if matching_label.lot_number %}lot {{ matching_label.lot_number }} &middot; {% endif %}{{ matching_label.match_score | round | int if matching_label.match_score is not none else "" }}
+                  </span>
+                </div>
+                {% else %}
+                <span class="bd-caption">not yet received</span>
+                {% endif %}
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="bd-card" style="padding: 0; flex-grow: 1; display: flex; flex-direction: column; overflow: hidden;">
+      <div class="bd-flex" style="align-items: center; justify-content: space-between; padding: 14px 20px 11px;">
+        <span class="bd-h3" style="font-size: 14px;">Labels scanned at the dock</span>
+        <span class="bd-caption">{{ labels | length }} label{{ "s" if labels | length != 1 }} &middot; threshold {{ 88 }}</span>
+      </div>
+      {% if labels %}
+      <div style="overflow: auto;">
+        <table class="bd-table">
+          <thead><tr><th>Label</th><th>Best before</th><th>Lot</th><th style="text-align: right;">Score</th><th>Match</th></tr></thead>
+          <tbody>
+            {% for label in labels %}
+            <tr {% if label.match_status == 'expired' %}class="bd-row--tint-expired"{% elif label.match_status in ('unmatched', 'no_order') %}class="bd-row--tint-attention"{% endif %}>
+              <td style="font-weight: 500;">{{ label.product_name or "Unrecognised product" }}</td>
+              <td style="color: {{ 'var(--bd-expired)' if label.match_status == 'expired' else 'var(--bd-ink-2)' }};">{{ label.expiration_date.strftime("%d %b %Y") if label.expiration_date else "&mdash;" }}</td>
+              <td style="color: var(--bd-ink-2);">{{ label.lot_number or "&mdash;" }}</td>
+              <td style="text-align: right;" class="bd-display">{{ label.match_score | round | int if label.match_score is not none else "&mdash;" }}</td>
+              <td>
+                {% if label.match_status == "matched" %}<span class="bd-chip bd-chip--success">Matched</span>
+                {% elif label.match_status == "expired" %}<span class="bd-chip bd-chip--danger">Expired</span>
+                {% elif label.match_status == "no_order" %}<span class="bd-chip bd-chip--warning">No order</span>
+                {% elif label.match_status == "unmatched" %}<span class="bd-chip bd-chip--warning">Unmatched</span>
+                {% else %}<span class="bd-chip bd-chip--neutral">{{ label.match_status | replace("_", " ") | title }}</span>{% endif %}
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+      <div class="bd-empty">No labels scanned yet for this order.</div>
+      {% endif %}
+    </div>
+  </div>
+</div>
+{% endblock %}

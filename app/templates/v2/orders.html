@@ -1,0 +1,50 @@
+{% extends "v2/base_mobile.html" %}
+
+{% block title %}Orders — Backdock{% endblock %}
+
+{% block content %}
+<div class="bd-flex" style="align-items: center; justify-content: space-between; padding: 4px 20px 10px;">
+  <h1 class="bd-h1">Orders</h1>
+</div>
+
+<div class="bd-filters">
+  <a class="bd-filter {{ 'is-active' if active_filter == 'all' }}" href="{{ url_for('v2.orders') }}">All</a>
+  <a class="bd-filter {{ 'is-active' if active_filter == 'attention' }}" href="{{ url_for('v2.orders', filter='attention') }}">
+    Needs attention
+    {% if needs_attention_count %}<span class="bd-filter__count">{{ needs_attention_count }}</span>{% endif %}
+  </a>
+  <a class="bd-filter {{ 'is-active' if active_filter == 'reconciled' }}" href="{{ url_for('v2.orders', filter='reconciled') }}">Reconciled</a>
+</div>
+
+<div class="bd-content" style="padding-top: 4px;">
+  {% if rows %}
+  <div class="bd-list">
+    {% for row in rows %}
+    <a class="bd-row" style="align-items: flex-start; flex-direction: column; gap: 5px;" href="{{ url_for('v2.receiving', order_id=row.order.id) }}">
+      <div class="bd-flex" style="align-items: center; gap: 8px; width: 100%;">
+        <span class="bd-row__title" style="font-weight: 600;">{{ row.order.supplier_name or "Unknown supplier" }}</span>
+        <span class="bd-chip bd-chip--{{ {'success': 'success', 'warning': 'warning', 'danger': 'danger', 'neutral': 'neutral'}[row.status.tone] }}">{{ row.status.label }}</span>
+      </div>
+      <span class="bd-row__meta">
+        {{ row.order.order_number or row.order.id }} &middot; {{ row.order.created_at.strftime("%H:%M") }} &middot;
+        {{ row.reconciliation.matched_items }} of {{ row.reconciliation.total_items }} received
+        {% if row.reconciliation.problem_labels %} &middot; {{ row.reconciliation.problem_labels | length }} unmatched{% endif %}
+      </span>
+      {% if row.reconciliation.total_items %}
+      <div class="bd-progress" style="width: 190px; height: 4px;">
+        {% set matched = row.reconciliation.matched_items %}
+        {% set flagged = row.reconciliation.problem_labels | length %}
+        {% set waiting = [row.reconciliation.total_items - matched - flagged, 0] | max %}
+        <div class="bd-progress__seg--matched" style="flex-grow: {{ matched or 0.0001 }};"></div>
+        <div class="bd-progress__seg--expired" style="flex-grow: {{ flagged or 0.0001 }};"></div>
+        <div class="bd-progress__seg--waiting" style="flex-grow: {{ waiting or 0.0001 }};"></div>
+      </div>
+      {% endif %}
+    </a>
+    {% endfor %}
+  </div>
+  {% else %}
+  <div class="bd-card bd-empty">No orders match this filter.</div>
+  {% endif %}
+</div>
+{% endblock %}

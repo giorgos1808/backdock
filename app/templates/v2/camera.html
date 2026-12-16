@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Scan — Backdock</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/v2.css') }}">
+  <style>
+    body { margin: 0; background: #101113; }
+    .cam-page { max-width: 480px; margin: 0 auto; min-height: 100vh; background: #101113; color: #f4f2ee; display: flex; flex-direction: column; font-family: var(--bd-font-body); }
+    .cam-topbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 22px 18px 12px; }
+    .cam-back { width: 40px; height: 40px; border-radius: 20px; background: rgba(244, 242, 238, 0.12); border: none; display: flex; align-items: center; justify-content: center; color: #f4f2ee; }
+    .cam-title { display: flex; flex-direction: column; align-items: center; gap: 1px; font-size: 13px; text-align: center; }
+    .cam-title small { font-size: 11px; color: #9ba0a6; }
+    .cam-viewfinder { flex-grow: 1; margin: 8px 12px 0; border-radius: 18px; background: #1d2023; display: flex; align-items: center; justify-content: center; text-align: center; padding: 24px; }
+    .cam-viewfinder p { color: #9ba0a6; font-size: 13px; max-width: 260px; margin: 0; }
+    .cam-preview { max-width: 100%; max-height: 100%; border-radius: 8px; }
+    .cam-controls { padding: 18px 20px 24px; display: flex; flex-direction: column; gap: 20px; }
+    .cam-modes { display: flex; gap: 4px; background: rgba(244, 242, 238, 0.1); border-radius: 999px; padding: 4px; }
+    .cam-mode { flex-grow: 1; height: 40px; border-radius: 999px; display: flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 500; color: #9ba0a6; text-decoration: none; }
+    .cam-mode.is-active { background: #f4f2ee; color: #1b1d1f; font-weight: 600; font-family: var(--bd-font-display); }
+    .cam-shutter-row { display: flex; align-items: center; justify-content: center; }
+    .cam-shutter { width: 76px; height: 76px; border-radius: 38px; border: 3px solid rgba(244, 242, 238, 0.85); display: flex; align-items: center; justify-content: center; background: none; cursor: pointer; }
+    .cam-shutter__dot { width: 60px; height: 60px; border-radius: 30px; background: #f4f2ee; }
+    .cam-file-input { display: none; }
+    .cam-submit { margin-top: 12px; }
+  </style>
+</head>
+<body>
+<div class="cam-page">
+  <div class="cam-topbar">
+    <a class="cam-back" href="{{ back_url }}" aria-label="Close">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--bd-paper)" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12"></path><path d="M18 6L6 18"></path></svg>
+    </a>
+    <div class="cam-title">
+      {% if order %}
+      <span style="font-weight: 600;">{{ order.supplier_name or "Unknown supplier" }}</span>
+      <small>Order {{ order.order_number or order.id }}</small>
+      {% else %}
+      <span style="font-weight: 600;">New scan</span>
+      {% endif %}
+    </div>
+    <span style="width: 40px;"></span>
+  </div>
+
+  <form id="cam-form" method="post" action="{{ form_action }}" enctype="multipart/form-data">
+    <div class="cam-viewfinder">
+      <img id="cam-preview" class="cam-preview" hidden alt="Selected photo preview">
+      <p id="cam-placeholder">
+        {% if mode == "order" %}Point the camera at the supplier order document, then tap the shutter.
+        {% elif mode == "label" %}Point the camera at the product label, then tap the shutter.
+        {% else %}Point the camera at whatever you want to scan, then tap the shutter.{% endif %}
+      </p>
+    </div>
+
+    <div class="cam-controls">
+      <div class="cam-modes">
+        <a class="cam-mode {{ 'is-active' if mode == 'order' }}" href="{{ url_for('v2.camera', mode='order') }}">Order</a>
+        <a class="cam-mode {{ 'is-active' if mode == 'label' }}" href="{{ url_for('v2.camera', mode='label', order_id=order.id if order else none) }}">Label</a>
+        <a class="cam-mode {{ 'is-active' if mode == 'image' }}" href="{{ url_for('v2.camera', mode='image') }}">Image</a>
+      </div>
+
+      <div class="cam-shutter-row">
+        <label class="cam-shutter" for="cam-file">
+          <span class="cam-shutter__dot"></span>
+        </label>
+      </div>
+      <input
+        id="cam-file"
+        class="cam-file-input"
+        type="file"
+        name="{{ file_field }}"
+        accept="{{ accept }}"
+        capture="environment"
+        required
+      >
+
+      <button type="submit" id="cam-submit" class="bd-btn bd-btn--primary cam-submit" style="display: none;">Use this photo</button>
+    </div>
+  </form>
+</div>
+<script>
+  var input = document.getElementById("cam-file");
+  var preview = document.getElementById("cam-preview");
+  var placeholder = document.getElementById("cam-placeholder");
+  var submitBtn = document.getElementById("cam-submit");
+
+  input.addEventListener("change", function () {
+    if (!input.files || !input.files[0]) { return; }
+    var file = input.files[0];
+    if (file.type && file.type.indexOf("image/") === 0) {
+      preview.src = URL.createObjectURL(file);
+      preview.hidden = false;
+      placeholder.hidden = true;
+    }
+    submitBtn.style.display = "flex";
+    submitBtn.scrollIntoView({ behavior: "smooth", block: "end" });
+  });
+</script>
+</body>
+</html>
