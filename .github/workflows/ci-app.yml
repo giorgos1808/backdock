@@ -13,6 +13,10 @@ on:
       - requirements.txt
       - requirements-dev.txt
       - requirements-forecaster.txt
+      # The blocking pip-audit step reads this file. It is not under app/,
+      # so an ml-only dependency bump (Dependabot's /ml ecosystem) would
+      # otherwise never hit the gate. ci-ml runs the tests; it does not audit.
+      - ml/requirements.txt
       - pyproject.toml
       - Dockerfile
       - .dockerignore
@@ -28,6 +32,10 @@ on:
       - requirements.txt
       - requirements-dev.txt
       - requirements-forecaster.txt
+      # The blocking pip-audit step reads this file. It is not under app/,
+      # so an ml-only dependency bump (Dependabot's /ml ecosystem) would
+      # otherwise never hit the gate. ci-ml runs the tests; it does not audit.
+      - ml/requirements.txt
       - pyproject.toml
       - Dockerfile
       - .dockerignore

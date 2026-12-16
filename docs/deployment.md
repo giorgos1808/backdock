@@ -28,10 +28,10 @@ to production unreviewed.
 
 | Workflow | Fires on | Does |
 | --- | --- | --- |
-| `ci-app.yml` | changes under `app/`, `migrations/`, `scripts/`, `tests/`, `wsgi.py`, `requirements*.txt`, `Dockerfile` | ruff, unit tests, integration tests against a Postgres service container, `pip-audit`, Docker build + Trivy scan |
+| `ci-app.yml` | changes under `app/`, `migrations/`, `scripts/`, `tests/`, `wsgi.py`, `requirements*.txt`, `ml/requirements.txt`, `Dockerfile` | ruff, unit tests, integration tests against a Postgres service container, `pip-audit`, Docker build + Trivy scan |
 | `ci-terraform.yml` | changes under `terraform/` | `fmt -check`, `init -backend=false`, `validate`, tflint, Checkov, and a real `plan` posted as a PR comment |
 | `ci-ml.yml` | changes under `ml/` | ruff + the `ml` unit tests |
-| `cd-app.yml` | push to `main`, or manual dispatch | builds the image in ACR, runs migrations, deploys a new revision, smoke-tests it |
+| `cd-app.yml` | push to `main`, or manual dispatch | builds both images and pushes them to GHCR, runs migrations, deploys a new revision, smoke-tests it |
 | `terraform-apply.yml` | manual dispatch | `terraform apply` against the chosen environment |
 | `ml-train.yml` | manual dispatch or schedule | submits the Azure ML training pipeline |
 

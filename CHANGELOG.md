@@ -155,6 +155,12 @@ Notable changes to this project. Format loosely follows
   refuses the default `./mlruns` store; `train.py` and `evaluate.py` opt back
   in so a run without a workspace tracking URI still logs.
 
+- `ci-app`'s path filters include `ml/requirements.txt`. The audit above
+  reads that file, and `ci-ml` does not run `pip-audit`, so a pull request
+  that only bumps the ML requirements (Dependabot's `/ml` ecosystem) was
+  never gated. `docs/deployment.md`'s pipeline table now matches this and
+  says `cd-app.yml` pushes to GHCR.
+
 - A failed scan, order, or label upload deletes the blob it already stored
   and rolls the session back, instead of leaving an orphan and a traceback.
   Extracted strings are shortened to the column they are stored in
