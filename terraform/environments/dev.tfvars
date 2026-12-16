@@ -45,11 +45,14 @@ enable_ml = false
 # when validating dashboards/tracing pre-prod.
 # enable_observability = false  (this is already the variable's default)
 
-# Option A core toggles: drop private networking (VNet-injected Postgres,
-# private endpoints on Storage/Key Vault/Cognitive) in favor of public
-# endpoints gated by management_ip_allowlist above, and drop ACR (~$20/mo
-# fixed even idle) in favor of GHCR (free) — see registry_server/ghcr_*
-# variables and terraform/secrets.auto.tfvars (gitignored) for credentials.
+# Option A core toggles: public Postgres (no VNet injection), no private
+# endpoints on Storage or Cognitive Services, and no ACR. Key Vault keeps
+# its private endpoint even here — the firewall is Deny, and Container Apps
+# secret references are not a trusted service. The app reaches the public
+# firewalls from the Container Apps NAT gateway; management_ip_allowlist is
+# the operator path, not the app's. ACR is dropped (~$20/mo fixed even idle)
+# in favor of GHCR — see registry_server/ghcr_* and
+# terraform/secrets.auto.tfvars (gitignored) for credentials.
 enable_private_networking = false
 use_acr                   = false
 
