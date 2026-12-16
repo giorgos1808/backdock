@@ -1,0 +1,16 @@
+# Code owners are requested for review automatically on any PR touching
+# their paths. Combined with branch protection ("require review from Code
+# Owners"), this is what gives infrastructure and CI changes a different
+# review bar than an ordinary app change — without splitting them into a
+# separate repository.
+
+*                       @giorgos1808
+
+# Anything that can change what runs in production, or who can reach it.
+/terraform/             @giorgos1808
+/.github/workflows/     @giorgos1808
+/Dockerfile             @giorgos1808
+/deploy/                @giorgos1808
+
+# Schema changes are hard to reverse once applied.
+/migrations/            @giorgos1808

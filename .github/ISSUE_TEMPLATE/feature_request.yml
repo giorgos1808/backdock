@@ -1,0 +1,41 @@
+name: Feature request
+description: Propose a change or an addition
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: >
+        What's difficult or impossible today. Describe the situation, not the
+        solution — the solution is the next box.
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed change
+    validations:
+      required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - App (routes, templates)
+        - Scanning / extraction
+        - Reconciliation / product matching
+        - Forecasting / ML pipeline
+        - Infrastructure (Terraform, Azure)
+        - CI/CD
+        - Observability
+        - Other
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered

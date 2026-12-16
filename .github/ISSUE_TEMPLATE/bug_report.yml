@@ -1,0 +1,74 @@
+name: Bug report
+description: Something behaves incorrectly
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Do not paste keys, connection strings, or full `.env` contents into
+        this form. Redact them first.
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - App (routes, templates)
+        - Scanning / extraction (Vision, Document Intelligence)
+        - Reconciliation / product matching
+        - Forecasting / ML pipeline
+        - Infrastructure (Terraform, Azure)
+        - CI/CD
+        - Observability
+        - Other
+    validations:
+      required: true
+
+  - type: dropdown
+    id: environment
+    attributes:
+      label: Where
+      options:
+        - Local (app on host)
+        - Local (Docker Compose)
+        - Azure dev
+        - Azure prod
+    validations:
+      required: true
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you expected, and what you got instead.
+    validations:
+      required: true
+
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: How to reproduce
+      placeholder: |
+        1. POST /orders/scan with ...
+        2. ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs, traces, or stack trace
+      description: >
+        Redact any credentials. For a deployed environment, a Grafana trace
+        link is more useful than a log excerpt.
+      render: shell
+
+  - type: textarea
+    id: raw-result
+    attributes:
+      label: Relevant raw_result
+      description: >
+        For extraction bugs specifically. The raw Azure response is always
+        stored even when extraction fails, and is usually the whole answer —
+        the field mappings have never been checked against a live response.
+      render: json

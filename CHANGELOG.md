@@ -1,0 +1,164 @@
+# Changelog
+
+Notable changes to this project. Format loosely follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+
+## [Unreleased]
+
+### Added
+
+- `LOCAL_FORECAST_MODEL_PATH`: score with a model on disk instead of one from
+  the Azure ML registry, so the ML path can be exercised without a workspace.
+  Forecasts made this way are recorded as `ml:local` rather than `ml:<version>`,
+  so a development model can never be mistaken for one that passed the
+  registration gate. Development only; leave unset in production.
+
+- Greek label support. `EXPIRY_KEYWORDS` recognises ΑΝΑΛΩΣΗ (ΚΑΤΑ ΠΡΟΤΙΜΗΣΗ
+  ΠΡΙΝ ΑΠΟ / ΕΩΣ) and ΛΗΞΗ/ΛΗΞΗΣ; `LOT_PATTERN` recognises ΠΑΡΤΙΔΑ/ΠΑΡΤ with
+  ΑΡ./ΑΡΙΘ./Νο. Accents are folded before matching, because `re.IGNORECASE`
+  handles Greek case and the final sigma but not tonos — ΑΝΑΛΩΣΗ does not
+  match ανάλωση. Values are sliced from the original text, so folding never
+  alters a stored lot number.
+- Month-and-year expiry dates ("BEST BEFORE END 08/2026", "ΑΝΑΛΩΣΗ ΚΑΤΑ
+  ΠΡΟΤΙΜΗΣΗ ΠΡΙΝ ΑΠΟ ΤΟ ΤΕΛΟΣ 08/2026"), resolved to the last day of the
+  month. EU labelling allows the day to be omitted for anything keeping over
+  three months, so this is the normal form on dry goods.
+
+- `scripts/load_label_samples.py`, which ingests scanned product labels so real
+  extraction output can be browsed in the UI. Ingests saved Document
+  Intelligence responses for free, or analyses fresh images with `--images`.
+  Labels attach to one dedicated order with no line items, so they reconcile as
+  `no_order` rather than a fabricated `matched`.
+
+- Repository structure for public/CI use: `tests/`, `docs/`, `deploy/`,
+  GitHub issue and PR templates, `CODEOWNERS`, Dependabot config.
+- Test suite. `tests/unit/` covers reconciliation, order status derivation,
+  and the Document Intelligence extractors; `tests/integration/` smoke-tests
+  the real app against Postgres.
+- GitHub Actions: `ci-app`, `ci-terraform`, `ci-ml`, `terraform-apply`,
+  `ml-train`, all with path filters so each stack builds independently.
+- `pyproject.toml` with ruff and pytest configuration;
+  `requirements-dev.txt` separating test/lint tooling from runtime deps.
+- `CONTRIBUTING.md`, `SECURITY.md`, and `docs/runbook.md`.
+
+### Changed
+
+- Both fuzzy matchers now use `rapidfuzz.fuzz.WRatio` with a shared processor
+  (`app/services/text.match_key`) instead of `token_set_ratio` with
+  `default_process`, calibrated against 921 real Greek products from Open Food
+  Facts. Reconciliation moved to threshold 88 (wrong picks 5.4% -> 2.1%, false
+  matches on products not on the order 38.0% -> 8.3%); the catalogue to 90
+  (wrong merges 10.1% -> 3.6%, genuinely-new products wrongly merged 22.6% ->
+  13.8%). `token_set_ratio` returns 100 whenever one name's tokens are a subset
+  of the other's, which no threshold can fix.
+- `match_key` folds accents and normalises Greek final sigma. 27% of accented
+  Greek product names previously failed to match their own all-caps rendering,
+  which is how Greek invoices are typically printed.
+
+- Verified the Document Intelligence field mappings against 26 live responses,
+  closing the longest-standing caveat in the project. `.as_dict()` is
+  camelCase; `order_date` extracted correctly on 25/25 documents, line items on
+  25/25, no crashes. Findings recorded in
+  [docs/architecture.md](docs/architecture.md#design-decisions).
+- Added `scripts/load_demand_dataset.py`, which reshapes FreshRetailNet-50K
+  (CC-BY-4.0 fresh-grocery demand data) into supplier orders and order items so
+  the forecasting pipeline has real history to train on. Loaded data is tagged
+  in `raw_result._synthetic` and removable with `--reset`, so it can never be
+  confused with a real scan.
+
+- Split the container image in two. One Dockerfile, two targets: `web` (~360MB)
+  serves traffic and runs migrations, `forecaster` (~750MB) runs the batch
+  forecasting job. `azure-ai-ml` and `lightgbm` moved to a new
+  `requirements-forecaster.txt` and out of the web image, which halves it.
+  `ForecastModel.refresh()` now treats that scoring stack as optional and falls
+  back to the baseline when it's absent, so the web app degrades cleanly
+  instead of raising ImportError.
+  **Consequence:** on-demand forecasts from `POST /products/<id>/forecast` are
+  always the baseline; ML forecasts come from the forecaster job. Which was
+  used is recorded per row in `ProductForecast.method`.
+- Added an opt-in scheduled forecasting job (`enable_forecast_job`, default
+  `false`) that runs the forecaster image on a cron schedule.
+
+- Hardened the container image. Multi-stage build (dependencies installed into
+  a virtualenv in a builder stage, so no pip cache or build artefacts reach the
+  final image), base image pinned by digest, and it now runs as an
+  unprivileged `appuser` (UID 10001) instead of root. `libgomp1` is installed
+  explicitly — LightGBM's wheel links against it and slim images don't ship it.
+- Migrations no longer run from the image's `CMD`. They run as a dedicated
+  Container Apps Job (`caj-<prefix>-migrate`) that the deploy workflow starts
+  and polls before rolling out a new revision, and as a one-shot `migrate`
+  service in the local Compose stacks. A failed migration now fails the deploy
+  with the previous revision still serving, instead of crash-looping every new
+  container.
+
+- Renamed the project to **Backdock** — it is a goods-receipt and
+  reorder-forecasting tool for suppliers, with no customer, contact, or deal
+  concepts anywhere in the schema, so "CRM" was actively misleading. The
+  Terraform `project_name` stays `crm`: it feeds every Azure resource name,
+  and those are immutable, so changing it would destroy and recreate the
+  resource group, Postgres server, registry, and vault.
+- Compose files moved to `deploy/` and rewritten to run from the repo root.
+  The local stack pins an explicit project `name` so volume names don't
+  depend on the directory the file sits in.
+- `README.md` reduced to an overview; the detail moved into `docs/`.
+- `.github/workflows/deploy.yml` renamed to `cd-app.yml`, with a concurrency
+  group, a post-deploy smoke test, and no `:latest` tag.
+- `.gitignore` and `.dockerignore` expanded considerably.
+
+### Fixed
+
+- The forecasting model now beats its own registration gate. Two defects in
+  `ml/components/train/train.py` meant it did not: LightGBM trained on squared
+  error while `evaluate.py` judges on MAPE, and the validation split was passed
+  to `fit()` but consumed by nothing, because no early-stopping callback was
+  attached — so all 200 trees were built every run (train 17.9% vs test 25.4%).
+  With `objective="mape"`, early stopping, and `min_child_samples` back to
+  LightGBM's default of 20, test MAPE went from 26.15% to 23.46% and the model
+  beat the rolling-average baseline on 9 of 10 random splits instead of 1.
+
+- `_guess_product_name()` no longer takes the first OCR'd line. Against 25 real
+  packaging photos that was obviously wrong 32% of the time — the expiry line,
+  a barcode, or a fragment like "RY". It now picks the largest printed text
+  that survives a filter for things knowably not a name, which drops that to
+  8%, and returns `None` rather than a date string when the label carries no
+  name at all. A role-tagged `title` is now checked against the same filter:
+  on one label Document Intelligence tagged the expiry line as the title.
+
+- Label extraction, measured against ExpDate (1,767 real packaging photos,
+  CC BY 4.0) and 25 of them run through Document Intelligence end to end:
+  - Space-separated dates ("25 08 2023") were unreadable. They were *every*
+    date the parser failed to parse at all; supporting them took it from 90.1%
+    to **95.4%** correct on 593 ground-truthed strings, with zero unparsed.
+  - Punctuation separators now tolerate surrounding whitespace, so OCR output
+    like "2021. 10. 31" parses. Both separators must still match, which keeps
+    unrelated runs of numbers from being read as dates.
+  - `_parse_date` tries every candidate in a line, not just the first, so an
+    impossible date no longer masks a readable one after it.
+  - The expiry lookahead widened from 1 line to 4. OCR line order is a poor
+    proxy for position on the package — on a real label the keyword was on
+    line 37 and its date on line 41. Swept 1-8 against the sample; 4 is where
+    the gain stops and no width attached a wrong date.
+  - `LOT_PATTERN` now skips a no/nr/number token, so "Lot Nr .: 6714"
+    matches. Previously the capture landed on "Nr" and the line was skipped.
+
+  Every English-labelled product in the 25-photo sample now extracts correctly
+  (8/8, none wrong). The remaining misses are Korean-language labels, where no
+  English keyword matches — a language limit, not a parsing one.
+
+- `pytest` run as a bare command failed at collection with
+  `ModuleNotFoundError: No module named 'app'`. Only `python -m pytest` worked,
+  because it puts the working directory on `sys.path` and the console script
+  does not — which meant the documented command and the CI test steps would
+  both have failed. Fixed with `pythonpath = ["."]` in `pyproject.toml`.
+
+- `scripts/run_forecasts.py` crashed on exit with
+  `AttributeError: 'ProxyTracerProvider' object has no attribute 'force_flush'`
+  whenever `OTEL_EXPORTER_OTLP_ENDPOINT` was unset — after the forecasting work
+  had already succeeded. Harmless when run by hand; as a Container Apps Job it
+  would have reported every successful run as failed. The flush is now
+  conditional on the provider actually supporting it.
+
+### Known gaps
+
+Tracked in [docs/runbook.md](docs/runbook.md#known-gaps): no health
+endpoint, no alerting, no backup/restore drill.

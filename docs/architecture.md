@@ -1,0 +1,215 @@
+# Architecture
+
+Flask app with three scanning flows, all backed by prebuilt Azure AI services.
+Originals are stored in **Azure Blob Storage** (separate containers per scan
+type); all structured/extracted data lives in **Postgres**.
+
+## Layout
+
+```
+wsgi.py                     # entry point: `python wsgi.py`, or `flask run` (auto-discovered)
+app/
+  __init__.py               # create_app() factory: config, extensions, service clients, blueprints
+  config.py                 # Config, reads/validates required env vars
+  extensions.py             # db (SQLAlchemy), migrate (Flask-Migrate) instances
+  metrics.py                # OpenTelemetry counters/histograms used across the services
+  telemetry.py              # configure_telemetry(): inert unless OTEL_EXPORTER_OTLP_ENDPOINT is set
+  models.py                 # Scan, ScanReview, SupplierOrder, OrderItem, ProductLabel, Product, ProductForecast
+  services/
+    storage.py              # BlobStorage — uploads originals to Azure Blob Storage
+    vision.py               # VisionAnalyzer + extract_summary() — general image scan
+    document_intelligence.py  # DocumentIntelligenceAnalyzer + extract_order_summary()/extract_label_fields()
+    reconciliation.py       # fuzzy-matches labels to order line items, flags expired/unmatched
+    products.py             # fuzzy-matches text to the product catalog, creating new entries as needed
+    forecasting.py          # per-product order history + rolling-average baseline quantity forecast
+    model_registry.py       # fetches/loads the registered Azure ML forecaster, if one exists
+  routes/
+    pages.py                # HTML page(s)
+    scans.py                # /scan, /scans, /scans/<id>, /scans/<id>/review  (general image scan + review)
+    orders.py               # /orders/scan, /orders, /orders/<id>   (supplier order)
+    labels.py               # /orders/<id>/labels/...               (product label + correction)
+    products.py             # /products, /products/<id>, /products/<id>/forecast
+  templates/
+  static/css/style.css
+migrations/                 # Alembic, generated via Flask-Migrate
+ml/                         # Azure ML training pipeline — see ml-pipeline.md
+terraform/                  # Azure infrastructure — see deployment.md
+observability/              # Tempo/Prometheus/Loki/Grafana configs, mounted by the compose stack
+deploy/                     # Docker Compose stacks (local, Azure-tunnelled, observability)
+scripts/
+  backfill_products.py      # one-off: link pre-existing order items/labels to the product catalog
+  run_forecasts.py          # batch: generate a new baseline forecast for every product with history
+tests/                      # unit/ runs anywhere; integration/ needs a real Postgres
+Dockerfile                  # two targets: `web` (default) and `forecaster`
+```
+
+## The three scanning flows
+
+1. **General image scan** — Azure AI Vision Image Analysis (captions, tags,
+   OCR, objects). `POST /scan`.
+2. **Supplier order** — Document Intelligence's `prebuilt-invoice` model
+   extracts structured line items (product, quantity, price) from an order
+   document. `POST /orders/scan`.
+3. **Product label** — Document Intelligence's `prebuilt-layout` model
+   (generic OCR/key-value, since label layouts vary too much per supplier for
+   a fixed template) plus heuristics to pull out product name / expiration
+   date / lot number. `POST /orders/<order_id>/labels/scan`.
+
+Scanned labels are automatically fuzzy-matched against their order's line
+items (`app/services/reconciliation.py`), flagging missing items and expired
+products — that reconciliation is the actual point of scanning both document
+types, not just storing two kinds of JSON.
+
+## Design decisions
+
+**Service clients are attached to the app instance.** `VisionAnalyzer`,
+`DocumentIntelligenceAnalyzer`, and `BlobStorage` are constructed once in
+`create_app()` and attached to `app`; routes reach them via `current_app`.
+This is the simplest option for a single-tenant app with exactly one of each
+client — no dependency injection layer to maintain.
+
+**All clients defer network I/O past their constructor.** This is why
+`flask db migrate`/`flask db upgrade` never need real Azure credentials to
+run — only `DATABASE_URL` has to be a real, reachable database. It is also
+what lets the test suite construct the full app with placeholder credentials
+(see `tests/conftest.py`).
+
+**Postgres + Blob Storage rather than local files.** Local files don't
+survive multiple app instances, have no backup/replication story, and aren't
+queryable. Postgres gives transactional writes, indexing, and full-text
+search; Blob Storage is cheap, durable object storage for the binaries.
+
+**Extraction is defensive and raw responses are always kept.**
+`extract_summary()` / `extract_order_summary()` / `extract_label_fields()`
+all parse raw Azure responses defensively — full raw JSON is stored
+regardless of whether extraction succeeds, so a schema mismatch degrades
+derived fields rather than losing data.
+
+> **Verified against live responses** (26 documents: Microsoft's own
+> `prebuilt-invoice` sample plus 25 real scanned receipts from SROIE).
+> Findings:
+>
+> - `.as_dict()` returns **camelCase** value keys — `valueString`,
+>   `valueDate`, `valueArray`, `valueCurrency`, `valueAddress`,
+>   `valuePhoneNumber`. The snake_case spellings `_first()` also tries were
+>   never seen; they're harmless, but they are not what a real response uses.
+> - `VendorName`, `PurchaseOrder`, `InvoiceId`, `InvoiceDate` and
+>   `Items[].valueArray` all resolve as `extract_order_summary` assumes.
+> - `order_date` was extracted correctly on **25/25** documents;
+>   `supplier_name` on 18/25; line items on 25/25 (66 items). No crashes.
+> - The 7 `supplier_name` misses are a document-type mismatch, not a parser
+>   bug: on a receipt, `prebuilt-invoice` sometimes returns a person's name
+>   printed at the top ("tan woon yann") rather than the shop. Real supplier
+>   invoices are the model's actual target.
+> - `valueCurrency` does occur in the wild, so the currency fallback for
+>   `unit_price` is a live path, not defensive dead code.
+> - Mean latency was **7.7s per document**, which is why gunicorn runs with
+>   `--timeout 120`.
+
+## Matching and extraction caveats
+
+- `extract_label_fields()` is deliberately conservative: it only sets
+  `expiration_date` when a date appears near an explicit keyword ("exp",
+  "best before", "use by") rather than guessing from the first date on the
+  label (which risks picking a manufacture date). This is why the `PATCH`
+  correction endpoint exists.
+
+  Measured against **ExpDate** (1,767 real packaging photos, CC BY 4.0):
+  `_parse_date` reads **95.4%** of 593 ground-truthed date strings correctly,
+  and fails to read none at all. End to end through Document Intelligence,
+  every English-labelled product in a 25-photo sample was extracted correctly
+  (8/8), with no wrong date attached.
+
+  Two limits are known and deliberate:
+
+  - **Keyword matching covers English and Greek only.** That, not date
+    parsing, is the real ceiling: 17 of those 25 labels were Korean
+    (`유통기한`), so no keyword matched and no expiry was extracted. Adding a
+    language means adding its terms to `EXPIRY_KEYWORDS` and `EXPIRY_KEYWORDS`.
+
+    Greek needs one thing English doesn't: `re.IGNORECASE` handles Greek case
+    and the final sigma (Σ/σ/ς) on its own, but **not accents** — `ΑΝΑΛΩΣΗ`
+    does not match `ανάλωση`. `_fold()` strips accents before matching, one
+    character in and one out, so a span found in the folded text can still be
+    sliced out of the original and the stored lot number is never altered.
+    Watch for `Νο` too: on Greek packaging that is nu + omicron, visually
+    identical to Latin "No" and a different pair of codepoints.
+
+    The Greek terms are the EU-standard phrasings (Reg. 1169/2011) and have
+    not been checked against real Greek packaging — the same footing the
+    English list started on.
+  - **Two-digit years are read day-first and are ambiguous by construction.**
+    "21.12.22" is equally a valid 21 Dec 2022 and a valid 2021-12-22. Every
+    one of ExpDate's remaining 4.6% of misreads is a year-first (Korean
+    convention) date; for day-first European packaging the assumption holds.
+
+- **Month-and-year dates with no day** resolve to the *last* day of that
+  month. EU labelling allows this form for anything keeping longer than three
+  months, so "ΑΝΑΛΩΣΗ ΚΑΤΑ ΠΡΟΤΙΜΗΣΗ ΠΡΙΝ ΑΠΟ ΤΟ ΤΕΛΟΣ 08/2026" is the normal
+  marking on dry goods, not an edge case. End-of-month is what the label
+  means; taking the 1st would flag a month of good stock as expired, because
+  reconciliation marks a label expired on `expiration_date <= today`. It is
+  tried only after every day-month-year pattern has failed, and will not read
+  the tail of an impossible date — "31/02/2027" stays unparsed rather than
+  quietly becoming end-of-February.
+
+- `_guess_product_name()` picks the **largest printed text** that could be a
+  name, not the first line OCR returned. Reading order starts wherever the
+  model starts, so the old behaviour landed on the expiry line, a barcode or a
+  two-letter scrap on **32%** of real packages; size-based selection with a
+  filter for things that are knowably not names (dates, the expiry and lot
+  lines, barcodes, prose over 50 characters) brings that to **8%**.
+
+  A role-tagged `title` paragraph still wins when there is one, but it is
+  checked rather than trusted — on one real label Document Intelligence tagged
+  the expiry line as the title, over a product name printed four times larger.
+
+  When nothing on the label could be a name the function returns `None`. Some
+  photos catch only the date stamp, and saying so beats handing back
+  "Use By: 26.11.2022", which the scan route would turn into a catalogue
+  `Product` of that name.
+
+  It remains a guess. The misses that survive are real words printed large
+  that simply aren't the product — "유통기한" (expiry date), "영양정보"
+  (nutrition information) — and no amount of geometry separates those without
+  reading the language.
+- Reconciliation only checks product-name similarity (`rapidfuzz` WRatio,
+  threshold 88/100) and expiration date. It deliberately does not attempt quantity
+  matching (a label is usually one unit; an order line's quantity is a
+  total), which would need real samples to get right.
+- **Both fuzzy matchers were calibrated**, not guessed, against 921 real
+  Greek products from Open Food Facts (ODbL). They share one scorer
+  (`rapidfuzz.fuzz.WRatio`) and one processor (`app/services/text.match_key`).
+
+  | | right | wrong | missed / new | false match |
+  | --- | --- | --- | --- | --- |
+  | Reconciliation, was `token_set_ratio` @70 | 94.5% | 5.4% | 0.1% | 38.0% |
+  | Reconciliation, now `WRatio` @88 | 96.3% | 2.1% | 1.6% | 8.3% |
+  | Catalogue, was `token_set_ratio` @85 | 88.3% | 10.1% | 1.6% | 22.6% |
+  | Catalogue, now `WRatio` @90 | 94.3% | 3.6% | 2.1% | 13.8% |
+
+  Reconciliation was measured as ~3,000 synthetic orders of 12 line items
+  (a 1-vs-12 pick); the catalogue as 1-vs-921 retrieval, which is why it keeps
+  a higher bar. "False match" is a product that is *not* on the order, or not
+  in the catalogue, being attached anyway.
+
+  `token_set_ratio` was the wrong scorer rather than badly tuned: it compares
+  the token *intersection* and returns 100 whenever one name's tokens are a
+  subset of the other's, so "Pepsi" scored 100 against "Pepsi Max" and no
+  threshold could separate them. Raising it from 70 to 90 left wrong picks at
+  5.1% while tripling misses.
+
+  `match_key` folds accents and normalises final sigma on top of rapidfuzz's
+  `default_process`. Case handling alone is not enough for Greek: capitals
+  carry no accents and invoices are typically set in capitals, so **27% of
+  accented Greek names failed to match their own all-caps rendering** before
+  folding. None do now.
+- Max upload size is 10 MB, covering both a single photo and a multi-page
+  order PDF.
+
+## Related
+
+- [usage.md](usage.md) — the API and the end-to-end workflow
+- [local-development.md](local-development.md) — running it
+- [deployment.md](deployment.md) — how it runs on Azure
+- [ml-pipeline.md](ml-pipeline.md) — the forecasting model
