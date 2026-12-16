@@ -15,6 +15,7 @@ constructor, so nothing here ever dials out.
 """
 
 import os
+
 import pytest
 from dotenv import load_dotenv
 

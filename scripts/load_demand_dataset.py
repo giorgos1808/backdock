@@ -43,7 +43,7 @@ are deliberately not in the web image.
 import argparse
 import hashlib
 import sys
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from app import create_app
 from app.extensions import db
@@ -195,7 +195,7 @@ def run(args) -> int:
             f"{removed_products} product(s), {removed_forecasts} forecast(s)"
         )
 
-    loaded_at = datetime.now(timezone.utc).isoformat()
+    loaded_at = datetime.now(UTC).isoformat()
 
     products: dict[tuple, Product] = {}
     for (store_id, product_id, category_id), _ in frame.groupby(["store_id", "product_id", "third_category_id"]):

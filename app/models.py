@@ -1,5 +1,5 @@
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from sqlalchemy.dialects.postgresql import JSONB
 
@@ -27,7 +27,7 @@ class Scan(db.Model):
 
     raw_result = db.Column(JSONB, nullable=False)
 
-    created_at = db.Column(db.DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
+    created_at = db.Column(db.DateTime(timezone=True), default=lambda: datetime.now(UTC), nullable=False)
 
     def to_dict(self) -> dict:
         return {
@@ -61,8 +61,8 @@ class ScanReview(db.Model):
 
     reviewed_at = db.Column(
         db.DateTime(timezone=True),
-        default=lambda: datetime.now(timezone.utc),
-        onupdate=lambda: datetime.now(timezone.utc),
+        default=lambda: datetime.now(UTC),
+        onupdate=lambda: datetime.now(UTC),
         nullable=False,
     )
 
@@ -96,7 +96,7 @@ class Product(db.Model):
     category = db.Column(db.String(255))
     unit_of_measure = db.Column(db.String(50))
 
-    created_at = db.Column(db.DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
+    created_at = db.Column(db.DateTime(timezone=True), default=lambda: datetime.now(UTC), nullable=False)
 
     order_items = db.relationship("OrderItem", backref="product")
     labels = db.relationship("ProductLabel", backref="product")
@@ -124,7 +124,7 @@ class SupplierOrder(db.Model):
     blob_url = db.Column(db.String(1024), nullable=False)
     raw_result = db.Column(JSONB, nullable=False)
 
-    created_at = db.Column(db.DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
+    created_at = db.Column(db.DateTime(timezone=True), default=lambda: datetime.now(UTC), nullable=False)
 
     items = db.relationship("OrderItem", backref="order", cascade="all, delete-orphan", order_by="OrderItem.id")
     labels = db.relationship("ProductLabel", backref="order", order_by="ProductLabel.created_at")
@@ -189,7 +189,7 @@ class ProductLabel(db.Model):
 
     received_quantity = db.Column(db.Numeric(12, 3))
 
-    created_at = db.Column(db.DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
+    created_at = db.Column(db.DateTime(timezone=True), default=lambda: datetime.now(UTC), nullable=False)
 
     matched_item = db.relationship("OrderItem", foreign_keys=[matched_order_item_id])
 
@@ -228,7 +228,7 @@ class ProductForecast(db.Model):
     predicted_quantity = db.Column(db.Numeric(12, 3), nullable=False)
     method = db.Column(db.String(50), nullable=False)
 
-    predicted_at = db.Column(db.DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
+    predicted_at = db.Column(db.DateTime(timezone=True), default=lambda: datetime.now(UTC), nullable=False)
 
     product = db.relationship("Product", backref="forecasts")
 

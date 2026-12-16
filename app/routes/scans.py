@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from azure.core.exceptions import HttpResponseError, ResourceNotFoundError
 from flask import Blueprint, Response, current_app, jsonify, render_template, request
@@ -85,7 +85,7 @@ def review_scan(scan_id):
         db.session.add(review)
     else:
         review.lines = lines
-        review.reviewed_at = datetime.now(timezone.utc)
+        review.reviewed_at = datetime.now(UTC)
 
     db.session.commit()
 

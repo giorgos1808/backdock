@@ -1,5 +1,6 @@
 import pandas as pd
 import pytest
+
 from scripts.load_demand_dataset import SUPPLIER_COUNT, SUPPLIER_NAMES, reshape, stable_unit_price, supplier_for
 
 

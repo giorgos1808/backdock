@@ -5,6 +5,7 @@ pytest -m integration
 """
 
 import io
+
 import pytest
 
 pytestmark = pytest.mark.integration

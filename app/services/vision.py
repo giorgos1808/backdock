@@ -3,7 +3,6 @@ from azure.ai.vision.imageanalysis.models import VisualFeatures
 from azure.core.credentials import AzureKeyCredential
 from azure.identity import DefaultAzureCredential
 
-
 VISUAL_FEATURES = [
     VisualFeatures.TAGS,
     VisualFeatures.OBJECTS,

@@ -45,7 +45,7 @@ import argparse
 import json
 import pathlib
 import sys
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 
 from app import create_app
 from app.extensions import db
@@ -142,7 +142,7 @@ def run(args, app) -> int:
                 "source": SOURCE_ID,
                 "license": SOURCE_LICENSE,
                 "url": SOURCE_URL,
-                "loaded_at": datetime.now(timezone.utc).isoformat(),
+                "loaded_at": datetime.now(UTC).isoformat(),
                 "note": (
                     "Sample labels for browsing extraction output. This order has no line "
                     "items on purpose, so every label reconciles as 'no_order' — these "

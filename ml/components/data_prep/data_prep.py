@@ -3,10 +3,8 @@ import json
 import os
 
 import pandas as pd
-
 from azure.identity import ManagedIdentityCredential
 from azure.keyvault.secrets import SecretClient
-
 from sqlalchemy import create_engine, text
 
 HISTORY_QUERY = """

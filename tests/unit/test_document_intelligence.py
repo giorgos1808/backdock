@@ -1,5 +1,7 @@
 from datetime import date
+
 import pytest
+
 from app.services.document_intelligence import extract_label_fields, extract_order_summary
 
 

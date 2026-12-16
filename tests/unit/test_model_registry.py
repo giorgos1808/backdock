@@ -1,5 +1,7 @@
 import sys
+
 import pytest
+
 import app.services.model_registry as model_registry
 from app.services.model_registry import ForecastModel
 

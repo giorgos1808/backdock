@@ -1,7 +1,7 @@
-import logging
-import os
 import glob
 import json
+import logging
+import os
 
 logger = logging.getLogger(__name__)
 
