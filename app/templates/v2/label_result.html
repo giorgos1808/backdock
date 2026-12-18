@@ -78,13 +78,13 @@
         {% endif %}
       </div>
       <div class="bd-stepper" style="justify-content: center;">
-        <button type="button" class="bd-stepper__btn" onclick="bdStep(-1)">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M5 12h14"></path></svg>
+        <button type="button" class="bd-stepper__btn" onclick="bdStep(-1)" aria-label="Decrease quantity">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14"></path></svg>
         </button>
-        <input type="number" step="1" min="0" id="bd-qty" name="received_quantity" class="bd-stepper__value" style="border: none; background: transparent;"
+        <input type="number" step="1" min="0" id="bd-qty" name="received_quantity" class="bd-stepper__value" aria-label="Quantity received" style="border: none; background: transparent;"
                value="{{ (label.received_quantity if label.received_quantity is not none else (matched_item.quantity if matched_item and matched_item.quantity is not none else 0)) | int }}">
-        <button type="button" class="bd-stepper__btn" onclick="bdStep(1)">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14"></path><path d="M5 12h14"></path></svg>
+        <button type="button" class="bd-stepper__btn" onclick="bdStep(1)" aria-label="Increase quantity">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14"></path><path d="M5 12h14"></path></svg>
         </button>
       </div>
     </div>

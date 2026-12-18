@@ -13,15 +13,19 @@
 </head>
 <body class="bd-app">
 <div class="bd-page">
-  <div class="bd-topbar">
-    <a class="bd-icon-btn" href="{{ back_url or url_for('v2.dock') }}" aria-label="Back">
-      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"></path></svg>
-    </a>
+  <header class="bd-topbar">
+    <nav aria-label="Back">
+      <a class="bd-icon-btn" href="{{ back_url or url_for('v2.dock') }}" aria-label="Back">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"></path></svg>
+      </a>
+    </nav>
     <span class="bd-topbar__title">{% block flow_title %}{% endblock %}</span>
     <span style="width: 40px;">{% block topbar_action %}{% endblock %}</span>
-  </div>
+  </header>
 
-  {% block content %}{% endblock %}
+  <main>
+    {% block content %}{% endblock %}
+  </main>
 
   {% block actionbar %}{% endblock %}
 </div>

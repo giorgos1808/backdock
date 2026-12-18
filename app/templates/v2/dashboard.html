@@ -1,12 +1,11 @@
 {% extends "v2/base_desktop.html" %}
 
 {% block title %}Receiving overview — Backdock{% endblock %}
-{% block page_title %}Receiving overview{% endblock %}
 
-{% block topbar_extra %}
-<div class="bd-icon-btn bd-icon-btn--outline" style="width: auto; height: 38px; padding: 0 15px; gap: 9px; border-radius: 19px;">
-  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--bd-muted)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="5" width="16" height="16" rx="2"></rect><path d="M8 3v4"></path><path d="M16 3v4"></path><path d="M4 10h16"></path></svg>
-  <span style="font-size: 13px; font-weight: 500; color: var(--bd-ink-2);">Today</span>
+{% block topbar_left %}
+<div class="bd-heading-with-meta">
+  <span class="bd-display" style="font-size: 19px;">Receiving overview</span>
+  <span class="bd-subtle">{{ today_full }}</span>
 </div>
 {% endblock %}
 
@@ -40,8 +39,8 @@
   </div>
 </div>
 
-<div class="bd-flex bd-gap-12" style="height: 320px; align-items: stretch;">
-  <div class="bd-card" style="flex-grow: 1; padding: 0; display: flex; flex-direction: column; overflow: hidden;">
+<div class="bd-dash-band">
+  <div class="bd-card bd-dash-band__queue">
     <div class="bd-flex" style="align-items: center; justify-content: space-between; padding: 15px 18px 12px;">
       <span class="bd-h3">Exceptions queue</span>
       <a style="font-size: 12px; font-weight: 600;" href="{{ url_for('v2.exceptions_desktop') }}">Open all</a>
@@ -73,7 +72,7 @@
     <div class="bd-caption" style="padding: 10px 18px 16px; margin-top: auto;">Unmatched labels are held here until someone assigns or rejects them — nothing is auto-resolved.</div>
   </div>
 
-  <div class="bd-card" style="width: 400px; flex: none; display: flex; flex-direction: column; gap: 10px;">
+  <div class="bd-card bd-dash-band__activity">
     <div class="bd-flex" style="align-items: center; justify-content: space-between;">
       <span class="bd-h3">Labels scanned today</span>
     </div>

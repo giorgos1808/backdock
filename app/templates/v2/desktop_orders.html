@@ -4,11 +4,11 @@
 {% block page_title %}Orders{% endblock %}
 
 {% block topbar_extra %}
-<form method="get" action="{{ url_for('v2.orders_desktop') }}" class="bd-flex bd-gap-8" style="align-items: center;">
+<form method="get" action="{{ url_for('v2.orders_desktop') }}" class="bd-orders-search bd-flex bd-gap-8" style="align-items: center;">
   {% if active_filter != 'all' %}<input type="hidden" name="filter" value="{{ active_filter }}">{% endif %}
-  <div class="bd-icon-btn bd-icon-btn--outline" style="width: 240px; justify-content: flex-start; gap: 9px; padding: 0 15px;">
-    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--bd-muted)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="6.5"></circle><path d="M16 16l4.5 4.5"></path></svg>
-    <input type="text" name="q" value="{{ query }}" placeholder="Supplier, order number&hellip;" style="border: none; background: transparent; font-size: 13px; color: var(--bd-ink); width: 100%; outline: none;">
+  <div class="bd-icon-btn bd-icon-btn--outline bd-orders-search__field">
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--bd-muted)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"></circle><path d="M16 16l4.5 4.5"></path></svg>
+    <input id="bd-orders-q" type="search" name="q" value="{{ query }}" placeholder="Supplier, order number&hellip;" aria-label="Search orders">
   </div>
 </form>
 <a class="bd-icon-btn" style="width: auto; padding: 0 17px; gap: 8px; background: var(--bd-steel); color: var(--bd-on-accent);" href="{{ url_for('v2.order_scan_desktop') }}">
@@ -19,10 +19,10 @@
 
 {% block content %}
 <div class="bd-flex bd-gap-8" style="align-items: center;">
-  <a class="bd-filter {{ 'is-active' if active_filter == 'all' }}" href="{{ url_for('v2.orders_desktop', q=query) }}">All <span style="opacity: 0.7;">{{ counts.all }}</span></a>
+  <a class="bd-filter {{ 'is-active' if active_filter == 'all' }}" href="{{ url_for('v2.orders_desktop', q=query) }}">All <span class="bd-filter__n">{{ counts.all }}</span></a>
   <a class="bd-filter {{ 'is-active' if active_filter == 'attention' }}" href="{{ url_for('v2.orders_desktop', filter='attention', q=query) }}">Needs attention <span class="bd-filter__count">{{ counts.attention }}</span></a>
-  <a class="bd-filter {{ 'is-active' if active_filter == 'awaiting' }}" href="{{ url_for('v2.orders_desktop', filter='awaiting', q=query) }}">Awaiting labels <span style="opacity: 0.7;">{{ counts.awaiting }}</span></a>
-  <a class="bd-filter {{ 'is-active' if active_filter == 'reconciled' }}" href="{{ url_for('v2.orders_desktop', filter='reconciled', q=query) }}">Reconciled <span style="opacity: 0.7;">{{ counts.reconciled }}</span></a>
+  <a class="bd-filter {{ 'is-active' if active_filter == 'awaiting' }}" href="{{ url_for('v2.orders_desktop', filter='awaiting', q=query) }}">Awaiting labels <span class="bd-filter__n">{{ counts.awaiting }}</span></a>
+  <a class="bd-filter {{ 'is-active' if active_filter == 'reconciled' }}" href="{{ url_for('v2.orders_desktop', filter='reconciled', q=query) }}">Reconciled <span class="bd-filter__n">{{ counts.reconciled }}</span></a>
 </div>
 
 <div class="bd-card" style="padding: 0; flex-grow: 1; display: flex; flex-direction: column; overflow: hidden;">
@@ -37,8 +37,8 @@
       </thead>
       <tbody>
         {% for row in rows %}
-        <tr class="{{ 'bd-row--tint-' ~ ('expired' if row.status.tone == 'danger' else 'attention') if row.status.tone in ('danger', 'warning') }}" style="cursor: pointer;" onclick="window.location.href='{{ url_for('v2.order_detail_desktop', order_id=row.order.id) }}'">
-          <td style="font-weight: 600;">{{ row.order.supplier_name or "Unknown supplier" }}</td>
+        <tr class="bd-click-row{% if row.status.tone in ('danger', 'warning') %} bd-row--tint-{{ 'expired' if row.status.tone == 'danger' else 'attention' }}{% endif %}">
+          <td><a class="bd-click-row__link" href="{{ url_for('v2.order_detail_desktop', order_id=row.order.id) }}">{{ row.order.supplier_name or "Unknown supplier" }}</a></td>
           <td style="color: var(--bd-ink-2);">{{ row.order.order_number or row.order.id }}</td>
           <td style="color: var(--bd-muted);">{{ row.order.created_at.strftime("%d %b %H:%M") }}</td>
           <td style="text-align: right; color: var(--bd-ink-2);">{{ row.reconciliation.total_items }}</td>
@@ -64,13 +64,13 @@
     <span class="bd-caption">Showing {{ range_start }}&ndash;{{ range_end }} of {{ total }}</span>
     <div class="bd-flex bd-gap-8">
       {% if has_prev %}
-      <a class="bd-icon-btn bd-icon-btn--outline" style="width: 32px; height: 32px;" href="{{ url_for('v2.orders_desktop', filter=active_filter, q=query, page=page - 1) }}">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"></path></svg>
+      <a class="bd-icon-btn bd-icon-btn--outline" style="width: 32px; height: 32px;" href="{{ url_for('v2.orders_desktop', filter=active_filter, q=query, page=page - 1) }}" aria-label="Previous page">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"></path></svg>
       </a>
       {% endif %}
       {% if has_next %}
-      <a class="bd-icon-btn bd-icon-btn--outline" style="width: 32px; height: 32px;" href="{{ url_for('v2.orders_desktop', filter=active_filter, q=query, page=page + 1) }}">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6"></path></svg>
+      <a class="bd-icon-btn bd-icon-btn--outline" style="width: 32px; height: 32px;" href="{{ url_for('v2.orders_desktop', filter=active_filter, q=query, page=page + 1) }}" aria-label="Next page">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18l6-6-6-6"></path></svg>
       </a>
       {% endif %}
     </div>

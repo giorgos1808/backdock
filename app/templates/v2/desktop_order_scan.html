@@ -19,9 +19,9 @@
 {% endblock %}
 
 {% block content %}
-<div class="bd-flex bd-gap-12" style="flex-grow: 1; overflow: hidden; margin: -24px -28px; padding: 0;">
+<div class="bd-review-layout">
 
-  <div style="flex-grow: 1; background: var(--bd-sunk); display: flex; align-items: flex-start; justify-content: center; overflow: auto; padding: 22px;">
+  <div class="bd-review-layout__doc">
     {% if is_image %}
     <div style="position: relative; max-width: 100%;">
       <img src="{{ url_for('orders.get_order_document', order_id=order.id) }}" alt="{{ document_title(order) }}" style="max-width: 100%; display: block; box-shadow: 0 8px 28px rgba(27, 29, 31, 0.12);">
@@ -30,11 +30,11 @@
       {% endfor %}
     </div>
     {% else %}
-    <iframe src="{{ url_for('orders.get_order_document', order_id=order.id) }}" style="width: 100%; height: 100%; border: none; background: var(--bd-surface);"></iframe>
+    <iframe src="{{ url_for('orders.get_order_document', order_id=order.id) }}" title="Order document"></iframe>
     {% endif %}
   </div>
 
-  <div style="width: 424px; flex: none; background: var(--bd-surface); display: flex; flex-direction: column; overflow: hidden; border-left: 1px solid var(--bd-line);">
+  <div class="bd-review-layout__fields">
 
     <div style="padding: 18px 20px 10px;">
       <span class="bd-eyebrow">Header fields</span>

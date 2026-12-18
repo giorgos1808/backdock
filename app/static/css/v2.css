@@ -1,13 +1,15 @@
 /*
  * Backdock v2 — "calm industrial" design tokens and components.
  *
- * Mirrors design/StyleTile.dc.html / DarkTokens.dc.html exactly. Dark values
- * below are copied verbatim from design/make-dark.py's TOKENS map — that
- * script is the source of truth for the light->dark swap, not re-derived
- * here. Two tokens don't just invert: --bd-surface (a white card becomes
- * dark grey #232220, not near-black) and --bd-on-accent (ink printed on a
- * filled accent control flips to dark-on-light instead of staying white) —
- * see make-dark.py's SURFACE/ON_ACCENT constants and its convert_line()
+ * Mirrors design/StyleTile.dc.html / DarkTokens.dc.html. Dark values below
+ * are copied from design/make-dark.py's TOKENS map — that script is the
+ * source of truth for the light->dark swap, not re-derived here. Text tokens
+ * (--bd-muted, --bd-faint, --bd-tab-inactive, --bd-disabled) are the WCAG
+ * retune of that palette: 4.5:1 for body text, 3:1 for disabled UI. Two
+ * tokens don't just invert: --bd-surface (a white card becomes dark grey
+ * #232220, not near-black) and --bd-on-accent (ink printed on a filled accent
+ * control flips to dark-on-light instead of staying white) — see
+ * make-dark.py's SURFACE/ON_ACCENT constants and its convert_line()
  * docstring for why.
  */
 
@@ -24,11 +26,15 @@
 
   --bd-ink: #1b1d1f;
   --bd-ink-2: #55595e;
-  --bd-muted: #83878c;
-  --bd-faint: #a3a7ac;
-  --bd-disabled: #c9ccd1;
-  --bd-tab-inactive: #9b9fa4;
+  /* Muted, faint, and inactive tabs are body text (11–13px), so each clears
+     WCAG AA 4.5:1 on paper. Disabled is a UI mark (chevrons, waiting ticks)
+     and clears 3:1 on white. Pairs live in design/make-dark.py. */
+  --bd-muted: #5c6268;
+  --bd-faint: #666c72;
+  --bd-disabled: #7e858c;
+  --bd-tab-inactive: #62686e;
   --bd-on-accent: #ffffff;
+  --bd-icon-fill: rgba(27, 29, 31, 0.06);
 
   --bd-steel: #2f5d7c;
   --bd-steel-dark: #1f4358;
@@ -76,11 +82,12 @@
 
     --bd-ink: #f0ede7;
     --bd-ink-2: #c4c0b8;
-    --bd-muted: #96918a;
-    --bd-faint: #77736d;
-    --bd-disabled: #565350;
-    --bd-tab-inactive: #8a8680;
+    --bd-muted: #9c978f;
+    --bd-faint: #908b83;
+    --bd-disabled: #74716c;
+    --bd-tab-inactive: #948f87;
     --bd-on-accent: #1a1918;
+    --bd-icon-fill: rgba(240, 237, 231, 0.12);
 
     --bd-steel: #7fb0d1;
     --bd-steel-dark: #a8cbe3;
@@ -115,11 +122,12 @@
 
   --bd-ink: #f0ede7;
   --bd-ink-2: #c4c0b8;
-  --bd-muted: #96918a;
-  --bd-faint: #77736d;
-  --bd-disabled: #565350;
-  --bd-tab-inactive: #8a8680;
+  --bd-muted: #9c978f;
+  --bd-faint: #908b83;
+  --bd-disabled: #74716c;
+  --bd-tab-inactive: #948f87;
   --bd-on-accent: #1a1918;
+  --bd-icon-fill: rgba(240, 237, 231, 0.12);
 
   --bd-steel: #7fb0d1;
   --bd-steel-dark: #a8cbe3;
@@ -170,6 +178,13 @@
 .bd-app button {
   font-family: inherit;
   cursor: pointer;
+}
+
+/* Keyboard focus stays visible. :focus-visible keeps the ring off mouse
+   clicks and on tab stops. Do not cancel it with outline: none. */
+.bd-app :focus-visible {
+  outline: 2px solid var(--bd-steel);
+  outline-offset: 2px;
 }
 
 /* Type */
@@ -282,7 +297,7 @@
   height: 40px;
   border-radius: var(--bd-radius-pill);
   border: none;
-  background: rgba(27, 29, 31, 0.06);
+  background: var(--bd-icon-fill);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -697,6 +712,19 @@
   color: var(--bd-expired);
 }
 
+.bd-filter__n {
+  font-size: 11px;
+  font-weight: 700;
+}
+
+/* Active chips invert to ink. Expired red and dimmed counts both fail on
+   that fill, so every count inside an active chip uses the chip's own text. */
+.bd-filter.is-active .bd-filter__count,
+.bd-filter.is-active .bd-filter__n {
+  color: var(--bd-paper);
+  opacity: 1;
+}
+
 /* Stepper (quantity control) */
 
 .bd-stepper {
@@ -829,14 +857,16 @@
 }
 
 .bd-desktop-topbar {
-  height: 68px;
+  min-height: 68px;
   flex: none;
   background: var(--bd-surface);
   border-bottom: 1px solid var(--bd-line);
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 28px;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 12px 28px;
 }
 
 .bd-desktop-content {
@@ -908,7 +938,277 @@
   border-bottom: none;
 }
 
+/* Whole-row link. The anchor is the row's keyboard and open-in-new-tab
+   target; the stretched hit area keeps a click anywhere on the row. */
+.bd-click-row {
+  position: relative;
+  cursor: pointer;
+}
+
+.bd-app .bd-click-row__link,
+.bd-app .bd-click-row__link:hover {
+  color: inherit;
+  font-weight: 600;
+}
+
+.bd-click-row__link::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+
+.bd-heading-with-meta {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  min-width: 0;
+}
+
+.bd-dash-band {
+  display: flex;
+  gap: 12px;
+  align-items: stretch;
+  min-width: 0;
+}
+
+.bd-dash-band__queue {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.bd-dash-band__activity {
+  width: 400px;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.bd-detail-layout,
+.bd-review-layout {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  flex-grow: 1;
+  min-width: 0;
+}
+
+.bd-detail-layout__side {
+  width: 384px;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+.bd-detail-layout__main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.bd-doc-preview {
+  height: 340px;
+  margin-top: 12px;
+  border-radius: 6px;
+  background: var(--bd-sunk);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.bd-doc-preview img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.bd-detail-panel {
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.bd-detail-panel--capped {
+  max-height: 260px;
+}
+
+.bd-review-layout {
+  margin: -24px -28px;
+  align-items: stretch;
+}
+
+.bd-review-layout__doc {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 320px;
+  background: var(--bd-sunk);
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  overflow: auto;
+  padding: 22px;
+}
+
+.bd-review-layout__doc iframe {
+  width: 100%;
+  height: 100%;
+  min-height: 480px;
+  border: none;
+  background: var(--bd-surface);
+}
+
+.bd-review-layout__fields {
+  width: 424px;
+  flex: none;
+  background: var(--bd-surface);
+  display: flex;
+  flex-direction: column;
+  border-left: 1px solid var(--bd-line);
+  min-width: 0;
+}
+
+.bd-orders-search__field {
+  width: min(240px, 100%);
+  justify-content: flex-start;
+  gap: 9px;
+  padding: 0 15px;
+}
+
+.bd-orders-search__field input {
+  border: none;
+  background: transparent;
+  font: inherit;
+  font-size: 13px;
+  color: var(--bd-ink);
+  width: 100%;
+  min-width: 0;
+}
+
+/* Shown on the phone shell only when the viewport is wide enough for Desk. */
+.bd-app .bd-desk-switch {
+  display: none;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--bd-muted);
+}
+
+.bd-app .bd-desk-switch:hover {
+  color: var(--bd-ink);
+}
+
+@media (min-width: 1100px) {
+  .bd-app .bd-desk-switch {
+    display: inline;
+  }
+}
+
+/* Below ~1100px the side column and fixed bands no longer fit. Stack them
+   and let panels grow with their content instead of clipping at a fixed height. */
+@media (max-width: 1100px) {
+  .bd-desktop {
+    flex-direction: column;
+  }
+
+  .bd-sidebar {
+    width: 100%;
+    border-right: none;
+    border-bottom: 1px solid var(--bd-line);
+  }
+
+  .bd-sidebar__nav {
+    flex-direction: row;
+    flex-wrap: wrap;
+    padding-bottom: 12px;
+  }
+
+  .bd-sidebar__footer {
+    margin-top: 0;
+  }
+
+  .bd-desktop-content {
+    padding: 16px;
+  }
+
+  .bd-stat-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .bd-dash-band,
+  .bd-detail-layout,
+  .bd-review-layout {
+    flex-direction: column;
+  }
+
+  .bd-dash-band__activity,
+  .bd-detail-layout__side,
+  .bd-review-layout__fields {
+    width: auto;
+    flex: 1 1 auto;
+  }
+
+  .bd-review-layout {
+    margin: 0;
+  }
+
+  .bd-review-layout__fields {
+    border-left: none;
+    border-top: 1px solid var(--bd-line);
+  }
+
+  .bd-doc-preview {
+    height: auto;
+    min-height: 200px;
+    max-height: 420px;
+  }
+
+  .bd-doc-preview img {
+    height: auto;
+    max-height: 420px;
+  }
+
+  .bd-detail-panel,
+  .bd-detail-panel--capped {
+    max-height: none;
+    overflow: visible;
+  }
+
+  .bd-card,
+  .bd-desktop-content {
+    max-width: 100%;
+  }
+
+  .bd-desktop-content .bd-card:has(table) {
+    overflow-x: auto;
+  }
+}
+
 /* Utility */
+
+.bd-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
 
 .bd-flex {
   display: flex;
