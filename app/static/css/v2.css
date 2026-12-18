@@ -518,6 +518,11 @@
   text-align: center;
 }
 
+.bd-btn:disabled {
+  opacity: 0.65;
+  cursor: progress;
+}
+
 .bd-btn--primary {
   height: var(--bd-control-primary);
   background: var(--bd-steel);

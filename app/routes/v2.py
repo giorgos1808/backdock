@@ -6,8 +6,9 @@ from itertools import chain
 from urllib.parse import parse_qs, urlsplit
 
 from azure.core.exceptions import HttpResponseError
-from flask import Blueprint, abort, jsonify, redirect, render_template, request, url_for
+from flask import Blueprint, abort, current_app, jsonify, redirect, render_template, request, url_for
 from sqlalchemy import and_, func
+from werkzeug.exceptions import RequestEntityTooLarge
 
 from app.extensions import db
 from app.models import OrderItem, Product, ProductForecast, ProductLabel, Scan, SupplierOrder
@@ -39,10 +40,32 @@ RESOLVE_ACTIONS = {"reject", "accept_anyway", "reassign", "undo"}
 # order's own receiving screen it stays on that order.
 EXCEPTION_QUEUE_SCOPE = "queue"
 UPLOADS_LIMIT = 40
+ORDER_UPLOAD_EXTENSIONS = {"png", "jpg", "jpeg", "pdf"}
+
+# Shown inside the form. Azure exception text never goes in these strings.
+UPLOAD_MISSING_FILE = "Choose a file to upload."
+UPLOAD_BAD_ORDER_TYPE = "That file type isn't supported. Use a PDF, PNG, or JPG."
+UPLOAD_BAD_IMAGE_TYPE = "That file type isn't supported. Use a PNG, JPG, or similar image."
+UPLOAD_ORDER_FAILED = "We couldn't extract that document. Try again in a moment."
+UPLOAD_LABEL_FAILED = "We couldn't read that label. Try again in a moment."
+UPLOAD_IMAGE_FAILED = "We couldn't read that image. Try again in a moment."
+UPLOAD_TOO_LARGE = "That file is larger than 10 MB. Choose a smaller one."
+
+RESOLVE_BAD_ACTION = "Choose reject, mark down, reassign, or undo."
+RESOLVE_ACCEPT_EXPIRED_ONLY = "Only an expired label can be marked down."
+RESOLVE_UNDO_HANDLED_ONLY = "Only a rejected or marked-down label can be undone."
+RESOLVE_BAD_LINE = "Choose a line from this order before assigning the label."
 
 
 def _wants_json() -> bool:
-    return request.accept_mimetypes.best == "application/json" or request.is_json
+    """True only for an explicit JSON or XHR client.
+
+    A browser form POST asks for HTML (or sends no preference) and is not a
+    JSON body. Those stay on the screen that was submitted.
+    """
+    if request.is_json or request.headers.get("X-Requested-With") == "XMLHttpRequest":
+        return True
+    return request.accept_mimetypes.best == "application/json"
 
 
 def _return_to() -> str | None:
@@ -311,12 +334,9 @@ def receiving(order_id):
     )
 
 
-@v2_bp.route("/orders/<uuid:order_id>/labels/<uuid:label_id>/exception", methods=["GET"])
-def exception(order_id, label_id):
-    label = db.session.get(ProductLabel, label_id)
-    if label is None or label.order_id != order_id:
-        abort(404)
-
+def _render_exception(label, *, error=None, status_code=200):
+    """The exception screen, optionally with an inline error from a form post."""
+    order_id = label.order_id
     caller = _return_to()
     queue = _queue_scope()
     next_label = _next_open_label(label, same_order=not queue)
@@ -330,7 +350,7 @@ def exception(order_id, label_id):
     elif confirm not in ("reject", "accept_anyway"):
         confirm = None
 
-    screen_values = {"order_id": order_id, "label_id": label_id}
+    screen_values = {"order_id": order_id, "label_id": label.id}
     if caller:
         screen_values["return_to"] = caller
     if queue:
@@ -355,13 +375,13 @@ def exception(order_id, label_id):
     if sticky:
         rescan_values["return_to"] = sticky
 
-    resolve_values = {"order_id": order_id, "label_id": label_id}
+    resolve_values = {"order_id": order_id, "label_id": label.id}
     if caller:
         resolve_values["return_to"] = caller
     if queue:
         resolve_values["scope"] = EXCEPTION_QUEUE_SCOPE
 
-    return render_template(
+    rendered = render_template(
         "v2/exception.html",
         back_url=caller or receiving_path,
         label=label,
@@ -377,19 +397,54 @@ def exception(order_id, label_id):
         exception_url=url_for("v2.exception", **screen_values),
         confirm_reject_url=url_for("v2.exception", **screen_values, confirm="reject"),
         confirm_accept_url=url_for("v2.exception", **screen_values, confirm="accept_anyway"),
+        error=error,
     )
+    if status_code != 200:
+        return rendered, status_code
+    return rendered
+
+
+@v2_bp.route("/orders/<uuid:order_id>/labels/<uuid:label_id>/exception", methods=["GET"])
+def exception(order_id, label_id):
+    label = db.session.get(ProductLabel, label_id)
+    if label is None or label.order_id != order_id:
+        abort(404)
+    return _render_exception(label)
+
+
+def _resolve_form_error(label, *, json_error: str, html_error: str, status_code: int):
+    """JSON clients keep the existing error body. A browser form stays on the page."""
+    if _wants_json():
+        return jsonify({"error": json_error}), status_code
+    return _render_exception(label, error=html_error, status_code=status_code)
 
 
 @v2_bp.route("/orders/<uuid:order_id>/labels/<uuid:label_id>/resolve", methods=["POST"])
 def resolve_exception(order_id, label_id):
     label = db.session.get(ProductLabel, label_id)
     if label is None or label.order_id != order_id:
-        return jsonify({"error": "Label not found"}), 404
+        if _wants_json():
+            return jsonify({"error": "Label not found"}), 404
+        abort(404)
 
-    payload = request.get_json(silent=True) if request.is_json else request.form
+    try:
+        payload = request.get_json(silent=True) if request.is_json else request.form
+    except RequestEntityTooLarge:
+        return _resolve_form_error(
+            label,
+            json_error=UPLOAD_TOO_LARGE,
+            html_error=UPLOAD_TOO_LARGE,
+            status_code=413,
+        )
+
     action = (payload or {}).get("action")
     if action not in RESOLVE_ACTIONS:
-        return jsonify({"error": f"'action' must be one of {sorted(RESOLVE_ACTIONS)}"}), 400
+        return _resolve_form_error(
+            label,
+            json_error=f"'action' must be one of {sorted(RESOLVE_ACTIONS)}",
+            html_error=RESOLVE_BAD_ACTION,
+            status_code=400,
+        )
 
     if action == "reject":
         label.match_status = "rejected"
@@ -397,11 +452,21 @@ def resolve_exception(order_id, label_id):
         # Only an expired label can be accepted as a mark-down; accepting an
         # unmatched or no-order label this way would file it as expired stock.
         if label.match_status != "expired":
-            return jsonify({"error": "'accept_anyway' only applies to an expired label"}), 409
+            return _resolve_form_error(
+                label,
+                json_error="'accept_anyway' only applies to an expired label",
+                html_error=RESOLVE_ACCEPT_EXPIRED_ONLY,
+                status_code=409,
+            )
         label.match_status = "accepted_expired"
     elif action == "undo":
         if label.match_status not in ("rejected", "accepted_expired"):
-            return jsonify({"error": "'undo' only applies to a rejected or marked-down label"}), 409
+            return _resolve_form_error(
+                label,
+                json_error="'undo' only applies to a rejected or marked-down label",
+                html_error=RESOLVE_UNDO_HANDLED_ONLY,
+                status_code=409,
+            )
         label.match_status = restored_match_status(label)
     elif action == "reassign":
         try:
@@ -410,7 +475,12 @@ def resolve_exception(order_id, label_id):
             item_id = None
         item = db.session.get(OrderItem, item_id) if item_id else None
         if item is None or item.order_id != order_id:
-            return jsonify({"error": "'order_item_id' must reference a line item on this order"}), 400
+            return _resolve_form_error(
+                label,
+                json_error="'order_item_id' must reference a line item on this order",
+                html_error=RESOLVE_BAD_LINE,
+                status_code=400,
+            )
         label.matched_order_item_id = item.id
         label.match_status = "matched"
 
@@ -433,6 +503,101 @@ def resolve_exception(order_id, label_id):
     return redirect(url_for("v2.exception", **values))
 
 
+def _file_extension(filename: str) -> str:
+    if "." not in filename:
+        return ""
+    return filename.rsplit(".", 1)[1].lower()
+
+
+def _order_from_request():
+    """Order carried on the upload URL, so a failed post can reopen that camera."""
+    order_id = request.args.get("order_id", type=uuid.UUID)
+    if order_id is None:
+        return None
+    return db.session.get(SupplierOrder, order_id)
+
+
+def _take_upload(field_name: str, *, kind: str):
+    """The uploaded file, or ``(None, message, status)`` when the form should reopen.
+
+    ``kind`` is ``"order"`` (PDF or photo) or ``"image"`` (label and image mode).
+    A body over the 10 MB limit is caught here so the route can re-render the
+    form. These messages never include Azure's exception text.
+    """
+    try:
+        file = request.files.get(field_name)
+    except RequestEntityTooLarge:
+        return None, UPLOAD_TOO_LARGE, 413
+
+    if file is None or not file.filename:
+        return None, UPLOAD_MISSING_FILE, 400
+
+    if kind == "order":
+        if _file_extension(file.filename) not in ORDER_UPLOAD_EXTENSIONS:
+            return None, UPLOAD_BAD_ORDER_TYPE, 400
+    elif not allowed_file(file.filename):
+        return None, UPLOAD_BAD_IMAGE_TYPE, 400
+
+    return file, None, None
+
+
+def _render_camera(*, mode, order, error=None, status_code=200):
+    caller = _return_to()
+
+    def mode_url(target: str) -> str:
+        values = {"mode": target}
+        if order is not None:
+            values["order_id"] = order.id
+        if caller:
+            values["return_to"] = caller
+        return url_for("v2.camera", **values)
+
+    preserved = {}
+    if order is not None:
+        preserved["order_id"] = order.id
+    if caller:
+        preserved["return_to"] = caller
+
+    if mode == "order":
+        form_action = url_for("v2.upload_order", **preserved)
+        file_field, accept = "document", "image/*,.pdf"
+        back_url = caller or url_for("v2.dock")
+        # ``capture="environment"`` forces the camera and hides the file
+        # picker, so a supplier PDF can't be chosen. Photos still capture.
+        capture = False
+    elif mode == "label":
+        label_values = {"order_id": order.id}
+        if caller:
+            label_values["return_to"] = caller
+        form_action = url_for("v2.upload_label", **label_values)
+        file_field, accept = "image", "image/*"
+        back_url = _receiving_url(order.id, caller)
+        capture = True
+    else:
+        form_action = url_for("v2.upload_image", **preserved)
+        file_field, accept = "image", "image/*"
+        back_url = caller or url_for("v2.dock")
+        capture = True
+
+    rendered = render_template(
+        "v2/camera.html",
+        mode=mode,
+        order=order,
+        form_action=form_action,
+        file_field=file_field,
+        accept=accept,
+        back_url=back_url,
+        capture=capture,
+        order_mode_url=mode_url("order"),
+        label_mode_url=mode_url("label") if order is not None else None,
+        image_mode_url=mode_url("image"),
+        error=error,
+    )
+    if status_code != 200:
+        return rendered, status_code
+    return rendered
+
+
 @v2_bp.route("/scan", methods=["GET"])
 def camera():
     mode = request.args.get("mode", "order")
@@ -452,63 +617,26 @@ def camera():
     # Order and Image don't require an order. A missing id there just leaves
     # the Label segment disabled instead of 404ing the whole camera.
 
-    caller = _return_to()
+    return _render_camera(mode=mode, order=order)
 
-    def mode_url(target: str) -> str:
-        values = {"mode": target}
-        if order is not None:
-            values["order_id"] = order.id
-        if caller:
-            values["return_to"] = caller
-        return url_for("v2.camera", **values)
 
-    if mode == "order":
-        form_action = url_for("v2.upload_order")
-        file_field, accept = "document", "image/*,.pdf"
-        back_url = caller or url_for("v2.dock")
-        # ``capture="environment"`` forces the camera and hides the file
-        # picker, so a supplier PDF can't be chosen. Photos still capture.
-        capture = False
-    elif mode == "label":
-        form_action = url_for("v2.upload_label", order_id=order.id)
-        file_field, accept = "image", "image/*"
-        back_url = _receiving_url(order.id, caller)
-        capture = True
-    else:
-        form_values = {"return_to": caller} if caller else {}
-        form_action = url_for("v2.upload_image", **form_values)
-        file_field, accept = "image", "image/*"
-        back_url = caller or url_for("v2.dock")
-        capture = True
-
-    return render_template(
-        "v2/camera.html",
-        mode=mode,
-        order=order,
-        form_action=form_action,
-        file_field=file_field,
-        accept=accept,
-        back_url=back_url,
-        capture=capture,
-        order_mode_url=mode_url("order"),
-        label_mode_url=mode_url("label") if order is not None else None,
-        image_mode_url=mode_url("image"),
-    )
+def _camera_failure(mode, order, message, status_code):
+    return _render_camera(mode=mode, order=order, error=message, status_code=status_code)
 
 
 @v2_bp.route("/scan/image", methods=["POST"])
 def upload_image():
     """Image mode stays inside v2. v1's ``POST /scan`` JSON body is untouched."""
-    file = request.files.get("image")
-    if file is None or file.filename == "":
-        abort(400)
-    if not allowed_file(file.filename):
-        abort(400)
+    order = _order_from_request()
+    file, message, status_code = _take_upload("image", kind="image")
+    if message:
+        return _camera_failure("image", order, message, status_code)
 
     try:
         scan_record = create_scan_from_upload(file)
     except HttpResponseError:
-        abort(502)
+        current_app.logger.warning("Image Analysis failed while scanning in v2", exc_info=True)
+        return _camera_failure("image", order, UPLOAD_IMAGE_FAILED, 502)
 
     caller = _return_to()
     back_values = {"mode": "image"}
@@ -525,14 +653,16 @@ def upload_image():
 
 @v2_bp.route("/orders/scan", methods=["POST"])
 def upload_order():
-    file = request.files.get("document")
-    if file is None or file.filename == "":
-        abort(400)
+    order_context = _order_from_request()
+    file, message, status_code = _take_upload("document", kind="order")
+    if message:
+        return _camera_failure("order", order_context, message, status_code)
 
     try:
         order = create_order_from_upload(file)
     except HttpResponseError:
-        abort(502)
+        current_app.logger.warning("Document Intelligence failed while scanning an order", exc_info=True)
+        return _camera_failure("order", order_context, UPLOAD_ORDER_FAILED, 502)
 
     return redirect(url_for("v2.order_scan", order_id=order.id))
 
@@ -583,14 +713,15 @@ def upload_label(order_id):
     if order is None:
         abort(404)
 
-    file = request.files.get("image")
-    if file is None or file.filename == "":
-        abort(400)
+    file, message, status_code = _take_upload("image", kind="image")
+    if message:
+        return _camera_failure("label", order, message, status_code)
 
     try:
         label = create_label_from_upload(order, file)
     except HttpResponseError:
-        abort(502)
+        current_app.logger.warning("Document Intelligence failed while scanning a label", exc_info=True)
+        return _camera_failure("label", order, UPLOAD_LABEL_FAILED, 502)
 
     return redirect(url_for("v2.label_result", order_id=order_id, label_id=label.id))
 
@@ -970,19 +1101,31 @@ def order_detail_desktop(order_id):
     )
 
 
+def _render_desktop_upload(*, error=None, status_code=200):
+    rendered = render_template(
+        "v2/desktop_order_scan_upload.html",
+        error=error,
+        **_desktop_context("orders"),
+    )
+    if status_code != 200:
+        return rendered, status_code
+    return rendered
+
+
 @v2_bp.route("/desktop/orders/scan", methods=["GET", "POST"])
 def order_scan_desktop():
     if request.method == "GET":
-        return render_template("v2/desktop_order_scan_upload.html", **_desktop_context("orders"))
+        return _render_desktop_upload()
 
-    file = request.files.get("document")
-    if file is None or file.filename == "":
-        abort(400)
+    file, message, status_code = _take_upload("document", kind="order")
+    if message:
+        return _render_desktop_upload(error=message, status_code=status_code)
 
     try:
         order = create_order_from_upload(file)
     except HttpResponseError:
-        abort(502)
+        current_app.logger.warning("Document Intelligence failed while scanning a desktop order", exc_info=True)
+        return _render_desktop_upload(error=UPLOAD_ORDER_FAILED, status_code=502)
 
     return redirect(url_for("v2.order_review_desktop", order_id=order.id))
 

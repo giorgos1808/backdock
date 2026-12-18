@@ -6,6 +6,12 @@
 {% block content %}
 <div class="bd-content" style="gap: 14px; padding-top: 6px;">
 
+  {% if error %}
+  <div class="bd-card" role="alert" style="background: var(--bd-tint-expired-bg); border-color: var(--bd-tint-expired-border);">
+    <span style="font-weight: 600; color: var(--bd-expired-dark);">{{ error }}</span>
+  </div>
+  {% endif %}
+
   {% if label.match_status in ("rejected", "accepted_expired") %}
   <div class="bd-card" style="background: var(--bd-tint-matched-bg); border-color: var(--bd-tint-matched-border);">
     <span style="font-weight: 600; color: var(--bd-matched);">
