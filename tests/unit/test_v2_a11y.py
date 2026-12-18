@@ -73,7 +73,8 @@ def _make_dark():
 
 
 def _render(app, template, **context):
-    with app.test_request_context("/"):
+    # A v2 URL so the blueprint context processor injects line_unit.
+    with app.test_request_context("/v2/"):
         return render_template(template, **context)
 
 
@@ -181,10 +182,15 @@ def test_scan_link_opens_label_mode_when_an_order_is_in_context(app):
     in_progress = {
         "order": SimpleNamespace(id=ORDER_ID, supplier_name="Acme", order_number="PO-1"),
         "started_at": datetime(2026, 12, 18, 9, 0, tzinfo=UTC),
-        "total": 2,
-        "matched": 1,
-        "flagged": 0,
-        "waiting": 1,
+        "progress": {
+            "matched": 1,
+            "expired": 0,
+            "missing": 1,
+            "unmatched": 0,
+            "no_order": 0,
+            "total": 2,
+            "segments": [{"tone": "matched", "count": 1}, {"tone": "waiting", "count": 1}],
+        },
     }
     dock = _render(
         app,
@@ -315,6 +321,13 @@ def test_desktop_order_rows_are_links_and_the_search_is_named(app):
     row = {
         "order": order,
         "reconciliation": {"total_items": 2, "matched_items": 1, "problem_labels": []},
+        "progress": {
+            "matched": 1,
+            "total": 2,
+            "unmatched": 0,
+            "no_order": 0,
+            "segments": [{"tone": "matched", "count": 1}, {"tone": "waiting", "count": 1}],
+        },
         "status": {"tone": "warning", "label": "Needs attention"},
     }
     html = _render(
@@ -393,9 +406,19 @@ def test_waiting_rows_use_ink_2(app):
         "v2/receiving.html",
         back_url="/v2/orders",
         order=order,
-        summary={"matched_items": 0, "total_items": 1, "missing_items": [item]},
+        progress={
+            "matched": 0,
+            "expired": 0,
+            "missing": 1,
+            "unmatched": 0,
+            "no_order": 0,
+            "total": 1,
+            "segments": [{"tone": "waiting", "count": 1}],
+            "unscanned_items": [item],
+        },
         matched_labels=[],
         problem_labels=[],
+        handled_labels=[],
         no_order_labels=[],
         started_at=datetime(2026, 12, 18, 9, 0, tzinfo=UTC),
         today_date=datetime(2026, 12, 18, tzinfo=UTC).date(),
