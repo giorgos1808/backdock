@@ -39,6 +39,8 @@ def main() -> None:
     baseline_mape = mape(test_df[TARGET_COLUMN], baseline_predictions)
     passed = model_mape < baseline_mape
 
+    # See train.py: mlflow 3.18 refuses the default file store without this.
+    os.environ.setdefault("MLFLOW_ALLOW_FILE_STORE", "true")
     with mlflow.start_run():
         mlflow.log_metric("model_mape", model_mape)
         mlflow.log_metric("baseline_mape", baseline_mape)

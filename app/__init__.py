@@ -1,5 +1,6 @@
 from flask import Flask
 
+from app.auth import init_auth
 from app.config import Config
 from app.extensions import db, migrate
 from app.services.document_intelligence import DocumentIntelligenceAnalyzer
@@ -17,6 +18,7 @@ def create_app(config_class: type = Config) -> Flask:
     app.config["MAX_CONTENT_LENGTH"] = MAX_CONTENT_LENGTH
 
     configure_telemetry(app)
+    init_auth(app)
 
     db.init_app(app)
     migrate.init_app(app, db)

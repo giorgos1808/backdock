@@ -1,11 +1,17 @@
 environment = "dev"
 location    = "swedencentral"
 
-# Minimal always-on architecture (cost-report-v3 "Option A"): no VNet-injected
-# Postgres, no private endpoints, no ACR — public endpoints gated by firewall
-# rules instead. Add your public IP (e.g. `curl ifconfig.me`) here; this list
-# is both the Terraform-apply allowlist and the runtime firewall allowlist for
-# Postgres/Storage/Key Vault/Cognitive.
+# Minimal architecture (cost-report-v3 "Option A"): no VNet-injected Postgres,
+# no private endpoints on Storage or Cognitive Services, no ACR. The Container
+# Apps subnet gets a NAT gateway (enable_container_apps_nat_gateway, default
+# true) and that one IP is allowlisted on the public firewalls — the app's
+# outbound IPs are not stable without it. Key Vault keeps a private endpoint
+# even here: its firewall is Deny, and Container Apps secret references are
+# not a trusted service. Add your public IP (curl ifconfig.me) to
+# management_ip_allowlist before apply; that list is the operator path, not
+# the app's. See docs/verification/medium-infra-checklist.md for the cost
+# (NAT gateway + the Key Vault private endpoint) and for purge protection,
+# which this apply turns on and which cannot be turned off.
 
 postgres_sku_name   = "B_Standard_B1ms"
 postgres_storage_mb = 32768
@@ -39,11 +45,14 @@ enable_ml = false
 # when validating dashboards/tracing pre-prod.
 # enable_observability = false  (this is already the variable's default)
 
-# Option A core toggles: drop private networking (VNet-injected Postgres,
-# private endpoints on Storage/Key Vault/Cognitive) in favor of public
-# endpoints gated by management_ip_allowlist above, and drop ACR (~$20/mo
-# fixed even idle) in favor of GHCR (free) — see registry_server/ghcr_*
-# variables and terraform/secrets.auto.tfvars (gitignored) for credentials.
+# Option A core toggles: public Postgres (no VNet injection), no private
+# endpoints on Storage or Cognitive Services, and no ACR. Key Vault keeps
+# its private endpoint even here — the firewall is Deny, and Container Apps
+# secret references are not a trusted service. The app reaches the public
+# firewalls from the Container Apps NAT gateway; management_ip_allowlist is
+# the operator path, not the app's. ACR is dropped (~$20/mo fixed even idle)
+# in favor of GHCR — see registry_server/ghcr_* and
+# terraform/secrets.auto.tfvars (gitignored) for credentials.
 enable_private_networking = false
 use_acr                   = false
 

@@ -22,7 +22,7 @@ variable "tags" {
 }
 
 variable "management_ip_allowlist" {
-  description = "Public IPv4 addresses allowed through the data-plane firewalls of Storage, Key Vault, Vision and Document Intelligence, in addition to the private endpoint. Add your own public IP to run `terraform apply` (Key Vault secret writes, storage container creation) from outside the VNet. Single addresses only — Azure's storage/vault firewalls reject /31 and /32 CIDR notation, so give a bare IP (\"1.2.3.4\", not \"1.2.3.4/32\"); a real range up to /30 is fine. Empty by default: everything is reachable only via private endpoint."
+  description = "Operator public IPv4 addresses allowed through the data-plane firewalls of Storage, Key Vault, Vision, Document Intelligence and (in public mode) Postgres. Add your own public IP to run `terraform apply` from outside the VNet — secret writes and storage container creation are data-plane calls. Single addresses only — Azure's storage/vault firewalls reject /31 and /32 CIDR notation, so give a bare IP (\"1.2.3.4\", not \"1.2.3.4/32\"); a real range up to /30 is fine. This is not the Container App's path: public-networking mode appends the NAT gateway IP itself. Empty by default."
   type        = list(string)
   default     = []
 }
@@ -34,9 +34,27 @@ variable "acr_public_network_access_enabled" {
 }
 
 variable "enable_private_networking" {
-  description = "true (default): Postgres is VNet-injected with no public endpoint, and Storage/Key Vault/Cognitive get private endpoints alongside their firewalls — the architecture terraform/README.md describes. false: Postgres uses a public endpoint gated by management_ip_allowlist firewall rules instead of VNet injection, and Storage/Key Vault/Cognitive skip their private endpoints (their public+firewall path, already always-on, becomes the only path). VNet/subnets/DNS zones themselves are unaffected either way (module.networking always runs — they cost nothing on their own). Used to run a minimal-cost environment with no jump box needed to reach Postgres."
+  description = "true (default): Postgres is VNet-injected with no public endpoint, and Storage/Cognitive get private endpoints alongside their firewalls — the architecture terraform/README.md describes. false: Postgres uses a public endpoint, Storage/Cognitive skip private endpoints, and (unless enable_container_apps_nat_gateway is turned off) a NAT gateway on the Container Apps subnet is allowlisted on those firewalls so the app still has a path. Key Vault keeps its private endpoint in both modes — Container Apps secret references cannot use the trusted-services bypass. VNet/subnets/DNS zones are created either way."
   type        = bool
   default     = true
+}
+
+variable "enable_container_apps_nat_gateway" {
+  description = "When enable_private_networking is false, attach a NAT gateway to the Container Apps subnet and allowlist its IP on Postgres, Storage, Cognitive Services and Key Vault. Ignored when private networking is on (those paths are private, and the gateway would only add cost). About $30/month plus the public IP and data processing, at list price — see docs/verification/medium-infra-checklist.md before applying to dev. Set false only if you accept the app having no path to those services, or you set postgres_allow_azure_services and have another answer for Storage and Cognitive Services."
+  type        = bool
+  default     = true
+}
+
+variable "postgres_allow_azure_services" {
+  description = "Opt-in, default false. When Postgres is public, add Azure's 0.0.0.0 firewall rule, which allows any Azure IP in any tenant that has the administrator password. It does not open Storage or Cognitive Services, and it is coarser than the NAT gateway IP. Ignored when enable_private_networking is true."
+  type        = bool
+  default     = false
+}
+
+variable "cicd_grant_resource_group_contributor" {
+  description = "Opt-in, default false. Also grant the CI/CD identity Contributor on the resource group, which is what terraform-apply.yml needs to change resources other than the Container App and its jobs. The identity still cannot create role assignments (that needs User Access Administrator or Owner, which is the principal in terraform/README.md, not this identity). Leave false unless you dispatch terraform-apply.yml as this identity. cd-app.yml does not need it."
+  type        = bool
+  default     = false
 }
 
 variable "use_acr" {
@@ -81,6 +99,20 @@ check "acr_dependent_features_require_acr" {
     condition     = var.use_acr || (!var.enable_ml && !var.enable_observability)
     error_message = "enable_ml and enable_observability both mirror/build images into Azure Container Registry directly — set use_acr = true to use either, or turn them off."
   }
+}
+
+check "public_networking_needs_a_stable_outbound_ip" {
+  assert {
+    condition     = var.enable_private_networking || var.enable_container_apps_nat_gateway
+    error_message = "enable_private_networking is false, so the Container App reaches Postgres, Storage and Cognitive Services on their public endpoints. Leave enable_container_apps_nat_gateway true so those firewalls can allow one stable IP. postgres_allow_azure_services does not open Storage or Cognitive Services, and it allows every Azure IP to attempt a Postgres login."
+  }
+}
+
+variable "app_api_keys" {
+  description = "Comma-separated API key(s) the app accepts (BACKDOCK_API_KEYS). Leave null to have Terraform generate one 40-character key; either way it is stored in Key Vault as backdock-api-keys and injected into the Container App as a Key Vault secret reference."
+  type        = string
+  default     = null
+  sensitive   = true
 }
 
 variable "postgres_administrator_login" {

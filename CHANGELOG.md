@@ -7,6 +7,11 @@ Notable changes to this project. Format loosely follows
 
 ### Added
 
+- `docs/verification/medium-infra-checklist.md`: the `az` and Terraform
+  commands to run on a dev deployment before and after the Key Vault firewall,
+  purge protection, NAT gateway and role changes, including what is
+  irreversible.
+
 - `LOCAL_FORECAST_MODEL_PATH`: score with a model on disk instead of one from
   the Azure ML registry, so the ML path can be exercised without a workspace.
   Forecasts made this way are recorded as `ml:local` rather than `ml:<version>`,
@@ -42,6 +47,27 @@ Notable changes to this project. Format loosely follows
 - `CONTRIBUTING.md`, `SECURITY.md`, and `docs/runbook.md`.
 
 ### Changed
+
+- Key Vault purge protection is on, and the firewall default is Deny in every
+  environment, including dev. The private endpoint stays even when
+  `enable_private_networking` is false, because Container Apps secret
+  references are not covered by the trusted-services bypass. `terraform
+  destroy` soft-deletes the vault and cannot purge it. See
+  `terraform/README.md`.
+- With private networking off, a NAT gateway on the Container Apps subnet is
+  allowlisted on Postgres, Storage, Vision and Document Intelligence.
+  `postgres_allow_azure_services` (default false) is the coarser opt-in that
+  only affects Postgres.
+- The Azure ML workspace identity no longer has Key Vault Administrator. It
+  gets a custom role for secret get/list/set/delete/recover/backup/restore,
+  without purge. It can still read every secret in the shared vault; a
+  separate vault would recreate the workspace. The training identity is Key
+  Vault Secrets User on `database-url` only.
+- The CI/CD identity is no longer Contributor on the resource group. It can
+  update the Container App and run the migration job (what `cd-app.yml`
+  does), and submit ML jobs when `enable_ml` is on. Set
+  `cicd_grant_resource_group_contributor = true` only if `terraform-apply.yml`
+  should keep changing other resources as that identity.
 
 - Both fuzzy matchers now use `rapidfuzz.fuzz.WRatio` with a shared processor
   (`app/services/text.match_key`) instead of `token_set_ratio` with
@@ -107,6 +133,68 @@ Notable changes to this project. Format loosely follows
 
 ### Fixed
 
+- The forecaster's train/val/test split is chronological per product.
+  `data_prep.split` shuffled time-ordered rows (`sample(frac=1)`) after lag
+  and rolling features were built, so a training row could contain a later
+  order's quantity. Test MAPE was optimistic, and the "beats baseline" gate
+  could register a model that loses on future orders. Each product is now cut
+  earliest-to-latest (70/15/15, at least one row in each slice). Products
+  with fewer than three feature rows stay in train. Lag and rolling features
+  only look backward, so training rows do not see later quantities; holdout
+  rows still use the preceding orders as lags, which is the history scoring
+  has at that date. On the FreshRetailNet proxy (3 stores, weekly, 3,200
+  feature rows) the shuffled gate passed 10 of 10 seeds (model 24.99% vs
+  baseline 26.10%). The chronological holdout does not: model 23.69% vs
+  baseline 23.55%.
+
+- `pip-audit` in `ci-app` is a blocking gate and audits `requirements.txt`,
+  `requirements-dev.txt`, `requirements-forecaster.txt`, and
+  `ml/requirements.txt`. pytest is pinned to >=9.0.3 (CVE-2025-71176),
+  pyarrow to >=26.0.1 (CVE-2026-25087 is fixed in 23.0.1; 26.0.1 stays
+  under mlflow's pyarrow cap), and mlflow to >=3.18.1 (the 2.22 line is
+  covered by advisories fixed in 3.x, through CVE-2026-53995). mlflow 3.18
+  refuses the default `./mlruns` store; `train.py` and `evaluate.py` opt back
+  in so a run without a workspace tracking URI still logs.
+
+- `ci-app`'s path filters include `ml/requirements.txt`. The audit above
+  reads that file, and `ci-ml` does not run `pip-audit`, so a pull request
+  that only bumps the ML requirements (Dependabot's `/ml` ecosystem) was
+  never gated. `docs/deployment.md`'s pipeline table now matches this and
+  says `cd-app.yml` pushes to GHCR.
+
+- A failed scan, order, or label upload deletes the blob it already stored
+  and rolls the session back, instead of leaving an orphan and a traceback.
+  Extracted strings are shortened to the column they are stored in
+  (`supplier_name` 255, `order_number` 100, `product_code` 100,
+  `lot_number` 100, `source_filename` 255); the full text stays in
+  `raw_result`. If deleting the blob also fails, its name is logged for
+  cleanup. Storage failures on the JSON routes are `502` and database
+  failures are `500`, both with a JSON body, and neither body includes
+  Azure's exception text. A v2 browser upload stays on the form with that
+  status. A client that asks for JSON still gets the JSON body for storage,
+  database, and content-check failures. Image Analysis and Document
+  Intelligence failures stay on the form even when the client prefers JSON.
+- A label a person has rejected, accepted as expired, or reassigned remembers
+  that on `product_labels.manually_resolved`. Later edits no longer run the
+  matcher over it. `PATCH` with `"rematch": true` still does, and clears the
+  flag so the matcher owns the label again.
+- Product resolution loads the catalogue once per request and scores it with
+  `rapidfuzz.process.extractOne`, instead of a query and a Python loop on
+  every order line. `products.normalized_name` (the same key the matcher
+  folds to) has a unique index, and a concurrent insert of the same name
+  returns the row that won. The migration merges existing rows that normalize
+  to the same name — keeping the oldest and repointing order items, labels,
+  and forecasts — and refuses to continue with a message naming any group it
+  could not merge. Downgrading drops the column; it does not un-merge those
+  rows.
+- Indexes on the foreign keys and filters the receiving and forecast screens
+  use: `order_items.order_id`, `order_items.product_id`,
+  `product_labels.order_id`, `product_labels.product_id`,
+  `product_labels.match_status`, `product_labels.created_at`,
+  `product_forecasts (product_id, predicted_at)`,
+  `product_forecasts.predicted_at`, `supplier_orders.created_at`,
+  `supplier_orders.supplier_name`, and `scans.created_at`.
+
 - The forecasting model now beats its own registration gate. Two defects in
   `ml/components/train/train.py` meant it did not: LightGBM trained on squared
   error while `evaluate.py` judges on MAPE, and the validation split was passed
@@ -115,6 +203,8 @@ Notable changes to this project. Format loosely follows
   With `objective="mape"`, early stopping, and `min_child_samples` back to
   LightGBM's default of 20, test MAPE went from 26.15% to 23.46% and the model
   beat the rolling-average baseline on 9 of 10 random splits instead of 1.
+  That measurement shuffled the rows; the split above replaces it, and those
+  percentages are not what the gate reports.
 
 - `_guess_product_name()` no longer takes the first OCR'd line. Against 25 real
   packaging photos that was obviously wrong 32% of the time — the expiry line,

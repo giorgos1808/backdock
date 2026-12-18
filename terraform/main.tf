@@ -37,6 +37,19 @@ module "networking" {
   location            = azurerm_resource_group.main.location
   name_prefix         = local.name_prefix
   tags                = local.tags
+  create_nat_gateway  = var.enable_container_apps_nat_gateway && !var.enable_private_networking
+}
+
+locals {
+  # Operator IPs plus, in public-networking mode, the Container Apps NAT IP.
+  # Storage, Cognitive Services and Key Vault take this as ip_rules, which
+  # can be unknown until the public IP exists. Postgres cannot: its rules
+  # are for_each, so the NAT address is a separate rule. Private mode leaves
+  # the NAT unset, and private endpoints are the app's path.
+  data_plane_ip_allowlist = distinct(concat(
+    var.management_ip_allowlist,
+    module.networking.nat_gateway_public_ip == null ? [] : [module.networking.nat_gateway_public_ip],
+  ))
 }
 
 module "postgres" {
@@ -51,6 +64,9 @@ module "postgres" {
   private_dns_zone_id           = module.networking.postgres_private_dns_zone_id
   public_network_access_enabled = !var.enable_private_networking
   allowed_public_ips            = var.management_ip_allowlist
+  create_nat_gateway_rule       = var.enable_container_apps_nat_gateway && !var.enable_private_networking
+  nat_gateway_ip                = module.networking.nat_gateway_public_ip
+  allow_azure_services          = var.postgres_allow_azure_services
   administrator_login           = var.postgres_administrator_login
   sku_name                      = var.postgres_sku_name
   storage_mb                    = var.postgres_storage_mb
@@ -74,7 +90,7 @@ module "storage" {
   private_endpoints_subnet_id = module.networking.private_endpoints_subnet_id
   blob_private_dns_zone_id    = module.networking.blob_private_dns_zone_id
   file_private_dns_zone_id    = module.networking.file_private_dns_zone_id
-  management_ip_allowlist     = var.management_ip_allowlist
+  management_ip_allowlist     = local.data_plane_ip_allowlist
   create_private_endpoints    = var.enable_private_networking
 
   # tempo-traces/loki-chunks added for the observability stack (see
@@ -94,7 +110,7 @@ module "cognitive" {
   tags                                  = local.tags
   private_endpoints_subnet_id           = module.networking.private_endpoints_subnet_id
   cognitiveservices_private_dns_zone_id = module.networking.cognitiveservices_private_dns_zone_id
-  management_ip_allowlist               = var.management_ip_allowlist
+  management_ip_allowlist               = local.data_plane_ip_allowlist
   create_private_endpoints              = var.enable_private_networking
   vision_sku_name                       = var.vision_sku_name
   document_intelligence_sku_name        = var.document_intelligence_sku_name
@@ -110,6 +126,15 @@ resource "random_password" "grafana_admin" {
   override_special = "-_="
 }
 
+# API key(s) the app requires on every request (app/auth.py). Generated here
+# unless app_api_keys is set, so a fresh deployment is never left open, and
+# stored in Key Vault like every other secret. Read it back with:
+#   az keyvault secret show --vault-name <vault> --name backdock-api-keys --query value -o tsv
+resource "random_password" "app_api_key" {
+  length  = 40
+  special = false
+}
+
 module "keyvault" {
   source = "./modules/keyvault"
 
@@ -122,8 +147,11 @@ module "keyvault" {
   deployer_object_id           = data.azurerm_client_config.current.object_id
   private_endpoints_subnet_id  = module.networking.private_endpoints_subnet_id
   keyvault_private_dns_zone_id = module.networking.keyvault_private_dns_zone_id
-  management_ip_allowlist      = var.management_ip_allowlist
-  create_private_endpoint      = var.enable_private_networking
+  management_ip_allowlist      = local.data_plane_ip_allowlist
+  # Always, including when enable_private_networking is false. The firewall
+  # is Deny, and Container Apps' secret fetch does not honor trusted-services
+  # bypass or the NAT IP — see modules/keyvault.
+  create_private_endpoint = true
 
   secrets = {
     "database-url" = "postgresql+psycopg://${var.postgres_administrator_login}:${urlencode(module.postgres.administrator_password)}@${module.postgres.fqdn}:5432/${var.postgres_database_name}"
@@ -133,6 +161,9 @@ module "keyvault" {
     # server admin login rather than a dedicated role.
     "postgres-admin-password" = module.postgres.administrator_password
     "grafana-admin-password"  = random_password.grafana_admin.result
+    # Comma-separated list, so a key can be rotated without downtime: add the
+    # new one, roll out, then drop the old one.
+    "backdock-api-keys" = coalesce(var.app_api_keys, random_password.app_api_key.result)
     # Empty/unused when use_acr is true — always present rather than
     # conditionally included so referencing it elsewhere never depends on
     # which registry mode is active.
@@ -246,6 +277,7 @@ module "container_app" {
   min_replicas                     = var.container_min_replicas
   max_replicas                     = var.container_max_replicas
   database_url_secret_id           = module.keyvault.secret_versionless_ids["database-url"]
+  api_keys_secret_id               = module.keyvault.secret_versionless_ids["backdock-api-keys"]
   vision_endpoint                  = module.cognitive.vision_endpoint
   document_intelligence_endpoint   = module.cognitive.document_intelligence_endpoint
   storage_account_blob_endpoint    = module.storage.primary_blob_endpoint
@@ -395,14 +427,49 @@ resource "azurerm_user_assigned_identity" "ml_workspace" {
   tags                = local.tags
 }
 
-resource "azurerm_role_assignment" "ml_workspace_kv_admin" {
-  count = var.enable_ml ? 1 : 0
-  scope = module.keyvault.key_vault_id
-  # AML normally gets this via an automatic access-policy grant, which
-  # doesn't apply here since the shared vault has rbac_authorization_enabled
-  # = true (see modules/keyvault) — granted explicitly instead.
-  role_definition_name = "Key Vault Administrator"
-  principal_id         = azurerm_user_assigned_identity.ml_workspace[0].principal_id
+# Key Vault Administrator can purge secrets and manage keys and certificates.
+# The workspace only needs to create and read the secrets it stores for
+# itself. It cannot be scoped to named secrets: Azure ML creates those after
+# the workspace exists, under names this config doesn't choose, and
+# key_vault_id is ForceNew — a dedicated vault would destroy and recreate
+# the workspace and drop registered models. ABAC conditions that could hide
+# database-url / ghcr-token / the Grafana secrets are still preview, and a
+# secret-name condition on readMetadata makes List Secrets return 403, which
+# workspace setup needs. So this is a custom role with the secret data
+# actions except purge, on the whole vault. Residual: the workspace identity
+# can still read every secret, including the Postgres admin password, the
+# GHCR token and the Grafana passwords. The training identity below cannot.
+resource "azurerm_role_definition" "ml_workspace_keyvault" {
+  count       = var.enable_ml ? 1 : 0
+  name        = "backdock-ml-kv-${local.name_prefix}"
+  scope       = "/subscriptions/${data.azurerm_client_config.current.subscription_id}"
+  description = "Secret get/list/set/delete/recover/backup/restore for the Azure ML workspace identity. No purge, no keys, no certificates."
+
+  permissions {
+    actions = [
+      "Microsoft.KeyVault/vaults/read",
+    ]
+    data_actions = [
+      "Microsoft.KeyVault/vaults/secrets/getSecret/action",
+      "Microsoft.KeyVault/vaults/secrets/readMetadata/action",
+      "Microsoft.KeyVault/vaults/secrets/setSecret/action",
+      "Microsoft.KeyVault/vaults/secrets/delete",
+      "Microsoft.KeyVault/vaults/secrets/recover/action",
+      "Microsoft.KeyVault/vaults/secrets/backup/action",
+      "Microsoft.KeyVault/vaults/secrets/restore/action",
+    ]
+  }
+
+  assignable_scopes = [
+    "/subscriptions/${data.azurerm_client_config.current.subscription_id}",
+  ]
+}
+
+resource "azurerm_role_assignment" "ml_workspace_kv_secrets" {
+  count              = var.enable_ml ? 1 : 0
+  scope              = module.keyvault.key_vault_id
+  role_definition_id = azurerm_role_definition.ml_workspace_keyvault[0].role_definition_resource_id
+  principal_id       = azurerm_user_assigned_identity.ml_workspace[0].principal_id
 }
 
 resource "azurerm_role_assignment" "ml_workspace_acr_pull" {
@@ -423,11 +490,15 @@ resource "azurerm_role_assignment" "ml_workspace_acr_push" {
   principal_id         = azurerm_user_assigned_identity.ml_workspace[0].principal_id
 }
 
-# Separate identity for training jobs (not the workspace resource itself) —
-# only needs read access to the database-url secret to pull training data
-# from Postgres directly. Kept apart from ml_workspace's identity so a
-# compromised training job can't reach the workspace's own storage/KV/ACR
-# permissions.
+# Separate identity for training jobs (not the workspace resource itself).
+# data_prep.py calls get_secret("database-url") and nothing else. Scoped to
+# that secret so a job cannot read ghcr-token, the Grafana passwords, the
+# API keys, or the raw postgres-admin-password secret. database-url itself
+# is still the server admin connection string — a dedicated DB role would be
+# tighter, and this stack can't open a SQL session to create one (same
+# constraint modules/observability documents for Grafana). Kept apart from
+# the workspace identity so a compromised job also doesn't get the
+# workspace's storage/KV/ACR permissions.
 resource "azurerm_user_assigned_identity" "ml_training" {
   count               = var.enable_ml ? 1 : 0
   name                = "id-${local.name_prefix}-mltraining"
@@ -436,9 +507,9 @@ resource "azurerm_user_assigned_identity" "ml_training" {
   tags                = local.tags
 }
 
-resource "azurerm_role_assignment" "ml_training_kv_secrets_user" {
+resource "azurerm_role_assignment" "ml_training_database_url" {
   count                = var.enable_ml ? 1 : 0
-  scope                = module.keyvault.key_vault_id
+  scope                = module.keyvault.secret_resource_ids["database-url"]
   role_definition_name = "Key Vault Secrets User"
   principal_id         = azurerm_user_assigned_identity.ml_training[0].principal_id
 }
@@ -479,6 +550,8 @@ module "ml" {
   compute_vm_size                         = var.ml_compute_vm_size
   compute_max_instances                   = var.ml_compute_max_instances
   management_ip_allowlist                 = var.management_ip_allowlist
+  associate_nat_gateway                   = var.enable_container_apps_nat_gateway && !var.enable_private_networking
+  nat_gateway_id                          = module.networking.nat_gateway_id
   workspace_public_network_access_enabled = var.ml_workspace_public_network_access_enabled
 
   # The two root-level role assignments below don't scope to anything inside
@@ -486,7 +559,7 @@ module "ml" {
   # it just makes the workspace resource inside wait for them, same pattern
   # as container_app's depends_on above.
   depends_on = [
-    azurerm_role_assignment.ml_workspace_kv_admin,
+    azurerm_role_assignment.ml_workspace_kv_secrets,
     azurerm_role_assignment.ml_workspace_acr_pull,
   ]
 }
@@ -520,12 +593,68 @@ resource "azurerm_role_assignment" "cicd_acr_push" {
   principal_id         = azurerm_user_assigned_identity.cicd[0].principal_id
 }
 
-# Broader than strictly necessary (only needs to update the one Container
-# App) but avoids guessing at a narrower built-in role name; tighten this to
-# a scoped custom role once the deploy step's exact permission needs are
-# confirmed against `az containerapp update`.
+# What cd-app.yml actually calls: containerapp update/show, and job
+# update/start/execution show. Logs are best-effort (`|| true`) and are
+# not granted here — getauthtoken/logstream also enable exec into the
+# container. Built-in Container Apps Contributor does not include jobs, and
+# both Jobs Contributor and Jobs Operator include Microsoft.App/jobs/*/action,
+# which includes listSecrets. start/action is still enough to exfiltrate a
+# job secret by overriding the execution template; the workflow doesn't do
+# that, but anyone who can assume this identity can. No delete.
+#
+# Azure requires the role definition itself to live at subscription (or
+# management group) scope. The assignment below is only on this resource group.
+resource "azurerm_role_definition" "cicd_deploy" {
+  count       = var.github_repository != null ? 1 : 0
+  name        = "backdock-cd-${local.name_prefix}"
+  scope       = "/subscriptions/${data.azurerm_client_config.current.subscription_id}"
+  description = "Update the Backdock Container App and run its migration job. No Contributor, no job delete, no listSecrets."
+
+  permissions {
+    actions = [
+      "Microsoft.Resources/subscriptions/resourceGroups/read",
+      "Microsoft.App/managedEnvironments/read",
+      "Microsoft.App/containerApps/read",
+      "Microsoft.App/containerApps/write",
+      "Microsoft.App/jobs/read",
+      "Microsoft.App/jobs/write",
+      "Microsoft.App/jobs/start/action",
+      "Microsoft.App/jobs/execution/read",
+      "Microsoft.App/jobs/executions/read",
+    ]
+  }
+
+  assignable_scopes = [
+    "/subscriptions/${data.azurerm_client_config.current.subscription_id}",
+  ]
+}
+
+resource "azurerm_role_assignment" "cicd_deploy" {
+  count              = var.github_repository != null ? 1 : 0
+  scope              = azurerm_resource_group.main.id
+  role_definition_id = azurerm_role_definition.cicd_deploy[0].role_definition_resource_id
+  principal_id       = azurerm_user_assigned_identity.cicd[0].principal_id
+}
+
+# ml-train.yml submits a pipeline with the same identity (MLClient.jobs).
+# AzureML Data Scientist can submit jobs and register models; it cannot
+# delete the workspace or its compute. Contributor on the resource group
+# used to cover this incidentally.
+resource "azurerm_role_assignment" "cicd_ml_data_scientist" {
+  count                = (var.github_repository != null && var.enable_ml) ? 1 : 0
+  scope                = module.ml[0].workspace_id
+  role_definition_name = "AzureML Data Scientist"
+  principal_id         = azurerm_user_assigned_identity.cicd[0].principal_id
+}
+
+# terraform-apply.yml logs in as this same identity. Contributor is what a
+# resource change outside Microsoft.App needs, and it is off by default —
+# cd-app.yml does not need it, and Contributor still cannot write role
+# assignments. GitHub-hosted runners also have no stable IP, so an apply
+# from the workflow still cannot pass the data-plane firewalls; secret
+# writes and storage container creation stay on an allowlisted operator.
 resource "azurerm_role_assignment" "cicd_resource_group_contributor" {
-  count                = var.github_repository != null ? 1 : 0
+  count                = (var.github_repository != null && var.cicd_grant_resource_group_contributor) ? 1 : 0
   scope                = azurerm_resource_group.main.id
   role_definition_name = "Contributor"
   principal_id         = azurerm_user_assigned_identity.cicd[0].principal_id

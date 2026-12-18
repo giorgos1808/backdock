@@ -177,7 +177,18 @@ what lets the test suite construct the full app with placeholder credentials
 **Postgres + Blob Storage rather than local files.** Local files don't
 survive multiple app instances, have no backup/replication story, and aren't
 queryable. Postgres gives transactional writes, indexing, and full-text
-search; Blob Storage is cheap, durable object storage for the binaries.
+search; Blob Storage is cheap, durable object storage for the binaries. The
+original is uploaded before the row is committed. If that commit fails, the
+session is rolled back and the blob is deleted; a delete that itself fails
+is logged with the blob name so it can be removed by hand. The v1 upload
+routes return that failure as JSON. The v2 camera form does too when the
+request asks for JSON, and otherwise shows an error page with the same
+status.
+
+Foreign keys on `order_items` and `product_labels`, plus the filters those
+screens actually use (`match_status`, `created_at`, `supplier_name`,
+`predicted_at`), are indexed. Postgres does not index a foreign key on its
+own.
 
 **Extraction is defensive and raw responses are always kept.**
 `extract_summary()` / `extract_order_summary()` / `extract_label_fields()`
@@ -304,6 +315,15 @@ derived fields rather than losing data.
   carry no accents and invoices are typically set in capitals, so **27% of
   accented Greek names failed to match their own all-caps rendering** before
   folding. None do now.
+
+  The catalogue is scored once per request with `process.extractOne`, not
+  once per line with a Python loop over `Product.query.all()`. The folded
+  key is stored as `products.normalized_name` and is unique (empty keys
+  excluded, so punctuation-only names are not treated as one product). Two
+  uploads that miss the catalogue at the same moment therefore cannot both
+  insert. A label a person has rejected, accepted as expired, or reassigned
+  to a line keeps `manually_resolved`; editing it does not run the matcher
+  again unless the edit says `"rematch": true`.
 - Max upload size is 10 MB, covering both a single photo and a multi-page
   order PDF.
 

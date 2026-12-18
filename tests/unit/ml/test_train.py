@@ -1,4 +1,5 @@
 import importlib.util
+import json
 import pathlib
 import sys
 
@@ -17,6 +18,19 @@ def load_component():
 
 
 train = load_component()
+
+EVALUATE = pathlib.Path(__file__).resolve().parents[3] / "ml" / "components" / "evaluate" / "evaluate.py"
+
+
+def load_evaluate():
+    spec = importlib.util.spec_from_file_location("evaluate_component", EVALUATE)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules["evaluate_component"] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+evaluate = load_evaluate()
 
 
 def synthetic_history(rows=600, seed=0):
@@ -48,7 +62,10 @@ class TestTrainingConfiguration:
     def test_optimises_the_metric_it_is_judged_on(self, fitted):
         """evaluate.py's gate is MAPE, but LightGBM defaults to squared error.
         Training on L2 while being judged on MAPE cost about 2.5pp and left the
-        model losing to the baseline on 9 of 10 splits.
+        model losing to the baseline on 9 of 10 of the random splits this used
+        to be measured with. The gate now holds out each product's latest
+        orders (see data_prep.split); the objective still has to be the metric
+        it is judged on.
         """
         assert fitted.get_params()["objective"] == "mape"
 
@@ -114,3 +131,63 @@ class TestTrainedModel:
         mean_error = (actual - actual.mean()).abs().mean()
 
         assert model_error < mean_error
+
+
+class TestComponentEntrypoints:
+    def test_mains_still_log_to_the_file_store(self, tmp_path, monkeypatch):
+        """mlflow 3.18 refuses ./mlruns unless MLFLOW_ALLOW_FILE_STORE is set.
+        Azure ML points the tracking URI at the workspace; a local run does
+        not, and that is how these components were exercised before.
+        """
+        data = synthetic_history(rows=80)
+        train_dir = tmp_path / "train"
+        val_dir = tmp_path / "val"
+        test_dir = tmp_path / "test"
+        model_dir = tmp_path / "model"
+        result_dir = tmp_path / "result"
+        for directory in (train_dir, val_dir, test_dir):
+            directory.mkdir()
+        data.iloc[:60].to_parquet(train_dir / "train.parquet")
+        data.iloc[60:].to_parquet(val_dir / "val.parquet")
+        data.iloc[60:].to_parquet(test_dir / "test.parquet")
+        (train_dir / "supplier_categories.json").write_text('{"Acme": 0}')
+
+        monkeypatch.setenv("MLFLOW_TRACKING_URI", (tmp_path / "mlruns").as_uri())
+        monkeypatch.delenv("MLFLOW_ALLOW_FILE_STORE", raising=False)
+
+        monkeypatch.setattr(
+            sys,
+            "argv",
+            [
+                "train.py",
+                "--train-data",
+                str(train_dir),
+                "--val-data",
+                str(val_dir),
+                "--model-output",
+                str(model_dir),
+            ],
+        )
+        train.main()
+
+        assert (model_dir / "model.txt").exists()
+        assert json.loads((model_dir / "supplier_categories.json").read_text()) == {"Acme": 0}
+
+        monkeypatch.setattr(
+            sys,
+            "argv",
+            [
+                "evaluate.py",
+                "--test-data",
+                str(test_dir),
+                "--model-input",
+                str(model_dir),
+                "--result-output",
+                str(result_dir),
+            ],
+        )
+        evaluate.main()
+
+        result = json.loads((result_dir / "result.json").read_text())
+        assert set(result) == {"model_mape", "baseline_mape", "passed"}
+        assert isinstance(result["passed"], bool)

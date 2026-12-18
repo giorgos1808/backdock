@@ -208,7 +208,9 @@ def test_v1_scan_json_contract_is_unchanged_and_v2_image_renders_html(client, ap
     assert rejected.get_json()["error"].startswith("Unsupported file type")
 
     def _upload():
-        return {"image": (io.BytesIO(b"\xff\xd8fake"), "crate.jpg")}
+        # Real JPEG magic: the shared scan service rejects bytes that do not
+        # match the extension, which is the upload check from the security work.
+        return {"image": (io.BytesIO(b"\xff\xd8\xfffake"), "crate.jpg")}
 
     try:
         with (

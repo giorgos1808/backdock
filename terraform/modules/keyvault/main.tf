@@ -1,21 +1,34 @@
 resource "azurerm_key_vault" "main" {
-  name                          = var.key_vault_name
-  resource_group_name           = var.resource_group_name
-  location                      = var.location
-  tenant_id                     = var.tenant_id
-  sku_name                      = "standard"
-  rbac_authorization_enabled    = true
-  purge_protection_enabled      = false
+  name                       = var.key_vault_name
+  resource_group_name        = var.resource_group_name
+  location                   = var.location
+  tenant_id                  = var.tenant_id
+  sku_name                   = "standard"
+  rbac_authorization_enabled = true
+  # Irreversible on an existing vault: Azure rejects turning it back off, and
+  # terraform destroy can only soft-delete the vault. The name stays reserved
+  # until the retention window ends (platform default 90 days — left unset
+  # here so setting it cannot force-replace a vault that already has 90).
+  # See terraform/README.md.
+  purge_protection_enabled      = true
   public_network_access_enabled = true
 
-  # Container Apps' managed-identity secret fetch (used for the registry
-  # password and database-url references) doesn't go through Key Vault's
-  # "trusted Microsoft services" bypass — it needs either a private endpoint
-  # or the firewall fully open. Without a private endpoint (create_private_
-  # endpoint = false), there's no reliable IP range to allowlist for it, so
-  # the firewall opens up entirely instead.
+  # Microsoft.App is not a Key Vault trusted service, so bypass does not let
+  # Container Apps resolve managed-identity secret references. The control
+  # plane fetches those, not the replica: allowlisting the environment's
+  # outbound IPs does not cover it, and without a NAT gateway those IPs are
+  # not a stable range anyway. This stack's environment is always
+  # VNet-integrated, and a private endpoint in that VNet (DNS zone already
+  # linked by modules/networking) is the path that works with default Deny.
+  # Root therefore always sets create_private_endpoint, including when
+  # enable_private_networking is false for the other services.
+  #
+  # Azure Machine Learning's control plane is a trusted service, which is
+  # why bypass stays AzureServices. ip_rules is the operator path (and, in
+  # public-networking mode, the Container Apps NAT IP root appends) for
+  # anything that really does use the public endpoint.
   network_acls {
-    default_action = var.create_private_endpoint ? "Deny" : "Allow"
+    default_action = "Deny"
     bypass         = "AzureServices"
     ip_rules       = var.management_ip_allowlist
   }

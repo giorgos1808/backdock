@@ -35,3 +35,30 @@ def match_key(text: str) -> str:
     everything else has been normalised. Mapping ς to σ closes that.
     """
     return default_process(fold_accents(text or "")).replace("ς", "σ")
+
+
+def clamp_text(value, max_length: int) -> str | None:
+    """Fit an extracted string into a varchar column.
+
+    None and whitespace-only values become None. Other values are stripped
+    and cut to `max_length` characters — Postgres varchar counts characters,
+    the same as a Python slice — so a long OCR string cannot fail the insert.
+    The uncut value stays in the raw Azure response.
+    """
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        value = str(value)
+    value = value.strip()
+    if not value:
+        return None
+    return value[:max_length]
+
+
+def clamp_filename(filename: str | None, max_length: int) -> str:
+    """Shorten a client filename so it fits `source_filename`.
+
+    Not stripped: the stored name is the one the client sent, only shortened.
+    """
+    name = filename if isinstance(filename, str) and filename else "upload"
+    return name[:max_length]

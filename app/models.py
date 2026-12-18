@@ -1,15 +1,18 @@
 import uuid
 from datetime import UTC, datetime
 
+from sqlalchemy import event
 from sqlalchemy.dialects.postgresql import JSONB
 
 from app.extensions import db
+from app.services.text import match_key
 
 SEARCH_VECTOR_SQL = "to_tsvector('english', coalesce(caption, '') || ' ' || coalesce(ocr_text, ''))"
 
 
 class Scan(db.Model):
     __tablename__ = "scans"
+    __table_args__ = (db.Index("ix_scans_created_at", "created_at"),)
 
     id = db.Column(db.Uuid, primary_key=True, default=uuid.uuid4)
 
@@ -86,13 +89,27 @@ class Product(db.Model):
     400g" and "TOMATO SAUCE 400g" from two different scans look unrelated,
     which makes per-product history (needed for quantity forecasting)
     impossible to assemble.
+
+    `normalized_name` is `match_key(canonical_name)`, stored so a unique index
+    can stop two uploads inserting the same product at once. It is set on
+    insert (see the before_insert listener below). Update it if canonical_name
+    is ever edited in place — nothing does that today.
     """
 
     __tablename__ = "products"
+    __table_args__ = (
+        db.Index(
+            "uq_products_normalized_name",
+            "normalized_name",
+            unique=True,
+            postgresql_where=db.text("normalized_name <> ''"),
+        ),
+    )
 
     id = db.Column(db.Uuid, primary_key=True, default=uuid.uuid4)
 
     canonical_name = db.Column(db.Text, nullable=False)
+    normalized_name = db.Column(db.Text, nullable=False)
     category = db.Column(db.String(255))
     unit_of_measure = db.Column(db.String(50))
 
@@ -111,8 +128,19 @@ class Product(db.Model):
         }
 
 
+@event.listens_for(Product, "before_insert")
+def _fill_normalized_name(mapper, connection, target) -> None:
+    """Catalog inserts that bypass resolve_product still get the unique key."""
+    if target.normalized_name is None:
+        target.normalized_name = match_key(target.canonical_name or "")
+
+
 class SupplierOrder(db.Model):
     __tablename__ = "supplier_orders"
+    __table_args__ = (
+        db.Index("ix_supplier_orders_created_at", "created_at"),
+        db.Index("ix_supplier_orders_supplier_name", "supplier_name"),
+    )
 
     id = db.Column(db.Uuid, primary_key=True, default=uuid.uuid4)
 
@@ -145,6 +173,10 @@ class SupplierOrder(db.Model):
 
 class OrderItem(db.Model):
     __tablename__ = "order_items"
+    __table_args__ = (
+        db.Index("ix_order_items_order_id", "order_id"),
+        db.Index("ix_order_items_product_id", "product_id"),
+    )
 
     id = db.Column(db.Uuid, primary_key=True, default=uuid.uuid4)
     order_id = db.Column(db.Uuid, db.ForeignKey("supplier_orders.id"), nullable=False)
@@ -170,6 +202,12 @@ class OrderItem(db.Model):
 
 class ProductLabel(db.Model):
     __tablename__ = "product_labels"
+    __table_args__ = (
+        db.Index("ix_product_labels_order_id", "order_id"),
+        db.Index("ix_product_labels_product_id", "product_id"),
+        db.Index("ix_product_labels_match_status", "match_status"),
+        db.Index("ix_product_labels_created_at", "created_at"),
+    )
 
     id = db.Column(db.Uuid, primary_key=True, default=uuid.uuid4)
     order_id = db.Column(db.Uuid, db.ForeignKey("supplier_orders.id"), nullable=True)
@@ -185,6 +223,9 @@ class ProductLabel(db.Model):
     lot_number = db.Column(db.String(100))
 
     match_status = db.Column(db.String(30), nullable=False, default="unmatched")
+    # Set when a person rejects, accepts an expired label, or reassigns it.
+    # Automatic rematching skips these; PATCH with rematch=true clears it.
+    manually_resolved = db.Column(db.Boolean, nullable=False, default=False, server_default=db.false())
     match_score = db.Column(db.Float)
 
     received_quantity = db.Column(db.Numeric(12, 3))
@@ -203,6 +244,7 @@ class ProductLabel(db.Model):
             "expiration_date": self.expiration_date.isoformat() if self.expiration_date else None,
             "lot_number": self.lot_number,
             "match_status": self.match_status,
+            "manually_resolved": self.manually_resolved,
             "match_score": self.match_score,
             "received_quantity": float(self.received_quantity) if self.received_quantity is not None else None,
             "matched_order_item_id": str(self.matched_order_item_id) if self.matched_order_item_id else None,
@@ -221,6 +263,10 @@ class ProductForecast(db.Model):
     """
 
     __tablename__ = "product_forecasts"
+    __table_args__ = (
+        db.Index("ix_product_forecasts_product_id_predicted_at", "product_id", "predicted_at"),
+        db.Index("ix_product_forecasts_predicted_at", "predicted_at"),
+    )
 
     id = db.Column(db.Uuid, primary_key=True, default=uuid.uuid4)
     product_id = db.Column(db.Uuid, db.ForeignKey("products.id"), nullable=False)

@@ -1,6 +1,8 @@
+import math
 import statistics
 import uuid
 from collections import Counter
+from collections.abc import Mapping
 from datetime import UTC, date, datetime, timedelta
 from itertools import chain
 from urllib.parse import parse_qs, urlsplit
@@ -8,6 +10,7 @@ from urllib.parse import parse_qs, urlsplit
 from azure.core.exceptions import HttpResponseError
 from flask import Blueprint, abort, current_app, jsonify, redirect, render_template, request, url_for
 from sqlalchemy import and_, func
+from sqlalchemy.exc import SQLAlchemyError
 from werkzeug.exceptions import RequestEntityTooLarge
 
 from app.extensions import db
@@ -24,6 +27,8 @@ from app.services.navigation import safe_return_to
 from app.services.orders import create_order_from_upload
 from app.services.reconciliation import MATCH_THRESHOLD, order_status, reconciliation_summary
 from app.services.scans import allowed_file, create_scan_from_upload
+from app.services.storage import StorageUploadError
+from app.services.uploads import UploadError
 from app.services.v2_display import (
     document_title,
     forecast_comparison_label,
@@ -119,6 +124,24 @@ def _next_open_label(label, *, same_order: bool):
     if same_order:
         query = query.filter(ProductLabel.order_id == label.order_id)
     return query.order_by(ProductLabel.created_at.desc()).first()
+
+
+def _upload_failure(render, *, message: str, status: int):
+    """JSON when the client asked for it; the same form again otherwise.
+
+    ``render(message, status)`` re-renders the camera or the desktop upload
+    screen. A browser must not land on Flask's generic error page. ``message``
+    is one we wrote — never Azure's exception text.
+
+    Image Analysis and Document Intelligence failures do not come through
+    here. Those always re-render the form, including when ``Accept`` is
+    ``application/json``, so a camera post cannot fall through to a JSON body.
+    Storage, database, and content-check failures do honour ``_wants_json``,
+    which is how an API client of these routes still gets ``{"error": ...}``.
+    """
+    if _wants_json():
+        return jsonify({"error": message}), status
+    return render(message, status)
 
 
 def _ordinal(n: int) -> str:
@@ -449,7 +472,10 @@ def resolve_exception(order_id, label_id):
             status_code=413,
         )
 
-    action = (payload or {}).get("action")
+    # A JSON array (or anything else without .get) is a bad action, not a 500.
+    if not isinstance(payload, Mapping):
+        payload = {}
+    action = payload.get("action")
     if action not in RESOLVE_ACTIONS:
         return _resolve_form_error(
             label,
@@ -482,7 +508,7 @@ def resolve_exception(order_id, label_id):
         label.match_status = restored_match_status(label)
     elif action == "reassign":
         try:
-            item_id = uuid.UUID(str((payload or {}).get("order_item_id")))
+            item_id = uuid.UUID(str(payload.get("order_item_id")))
         except ValueError:
             item_id = None
         item = db.session.get(OrderItem, item_id) if item_id else None
@@ -496,6 +522,10 @@ def resolve_exception(order_id, label_id):
         label.matched_order_item_id = item.id
         label.match_status = "matched"
 
+    # Durable across later edits: match_status "matched" is also what the
+    # automatic matcher writes, so a reassignment cannot be recognised from
+    # the status alone. PATCH skips rematching while this is set.
+    label.manually_resolved = True
     db.session.commit()
 
     if _wants_json():
@@ -640,15 +670,25 @@ def _camera_failure(mode, order, message, status_code):
 def upload_image():
     """Image mode stays inside v2. v1's ``POST /scan`` JSON body is untouched."""
     order = _order_from_request()
+
+    def render(message, status_code):
+        return _camera_failure("image", order, message, status_code)
+
     file, message, status_code = _take_upload("image", kind="image")
     if message:
-        return _camera_failure("image", order, message, status_code)
+        return render(message, status_code)
 
     try:
         scan_record = create_scan_from_upload(file)
+    except UploadError as exc:
+        return _upload_failure(render, message=str(exc), status=400)
     except HttpResponseError:
         current_app.logger.warning("Image Analysis failed while scanning in v2", exc_info=True)
-        return _camera_failure("image", order, UPLOAD_IMAGE_FAILED, 502)
+        return render(UPLOAD_IMAGE_FAILED, 502)
+    except StorageUploadError as exc:
+        return _upload_failure(render, message=str(exc), status=502)
+    except SQLAlchemyError:
+        return _upload_failure(render, message="Could not save the scan", status=500)
 
     caller = _return_to()
     back_values = {"mode": "image"}
@@ -666,15 +706,25 @@ def upload_image():
 @v2_bp.route("/orders/scan", methods=["POST"])
 def upload_order():
     order_context = _order_from_request()
+
+    def render(message, status_code):
+        return _camera_failure("order", order_context, message, status_code)
+
     file, message, status_code = _take_upload("document", kind="order")
     if message:
-        return _camera_failure("order", order_context, message, status_code)
+        return render(message, status_code)
 
     try:
         order = create_order_from_upload(file)
+    except UploadError as exc:
+        return _upload_failure(render, message=str(exc), status=400)
     except HttpResponseError:
         current_app.logger.warning("Document Intelligence failed while scanning an order", exc_info=True)
-        return _camera_failure("order", order_context, UPLOAD_ORDER_FAILED, 502)
+        return render(UPLOAD_ORDER_FAILED, 502)
+    except StorageUploadError as exc:
+        return _upload_failure(render, message=str(exc), status=502)
+    except SQLAlchemyError:
+        return _upload_failure(render, message="Could not save the order", status=500)
 
     return redirect(url_for("v2.order_scan", order_id=order.id))
 
@@ -725,15 +775,24 @@ def upload_label(order_id):
     if order is None:
         abort(404)
 
+    def render(message, status_code):
+        return _camera_failure("label", order, message, status_code)
+
     file, message, status_code = _take_upload("image", kind="image")
     if message:
-        return _camera_failure("label", order, message, status_code)
+        return render(message, status_code)
 
     try:
         label = create_label_from_upload(order, file)
+    except UploadError as exc:
+        return _upload_failure(render, message=str(exc), status=400)
     except HttpResponseError:
         current_app.logger.warning("Document Intelligence failed while scanning a label", exc_info=True)
-        return _camera_failure("label", order, UPLOAD_LABEL_FAILED, 502)
+        return render(UPLOAD_LABEL_FAILED, 502)
+    except StorageUploadError as exc:
+        return _upload_failure(render, message=str(exc), status=502)
+    except SQLAlchemyError:
+        return _upload_failure(render, message="Could not save the label", status=500)
 
     return redirect(url_for("v2.label_result", order_id=order_id, label_id=label.id))
 
@@ -761,8 +820,15 @@ def accept_label(order_id, label_id):
     if label is None or label.order_id != order_id:
         abort(404)
 
-    quantity = request.form.get("received_quantity", type=float)
-    if quantity is not None:
+    raw_quantity = request.form.get("received_quantity", "").strip()
+    if raw_quantity:
+        try:
+            quantity = float(raw_quantity)
+        except ValueError:
+            abort(400, description="received_quantity must be a number")
+        # ProductLabel.received_quantity is Numeric(12, 3): finite, < 10^9.
+        if not math.isfinite(quantity) or quantity < 0 or quantity >= 1e9:
+            abort(400, description="received_quantity must be a finite number between 0 and 999,999,999")
         label.received_quantity = quantity
     db.session.commit()
 
@@ -1157,15 +1223,24 @@ def order_scan_desktop():
     if request.method == "GET":
         return _render_desktop_upload()
 
+    def render(message, status_code):
+        return _render_desktop_upload(error=message, status_code=status_code)
+
     file, message, status_code = _take_upload("document", kind="order")
     if message:
-        return _render_desktop_upload(error=message, status_code=status_code)
+        return render(message, status_code)
 
     try:
         order = create_order_from_upload(file)
+    except UploadError as exc:
+        return _upload_failure(render, message=str(exc), status=400)
     except HttpResponseError:
         current_app.logger.warning("Document Intelligence failed while scanning a desktop order", exc_info=True)
-        return _render_desktop_upload(error=UPLOAD_ORDER_FAILED, status_code=502)
+        return render(UPLOAD_ORDER_FAILED, 502)
+    except StorageUploadError as exc:
+        return _upload_failure(render, message=str(exc), status=502)
+    except SQLAlchemyError:
+        return _upload_failure(render, message="Could not save the order", status=500)
 
     return redirect(url_for("v2.order_review_desktop", order_id=order.id))
 

@@ -85,6 +85,11 @@ variable "database_url_secret_id" {
   type        = string
 }
 
+variable "api_keys_secret_id" {
+  description = "Versionless Key Vault secret ID for BACKDOCK_API_KEYS (comma-separated API keys the web app requires; see app/auth.py)."
+  type        = string
+}
+
 variable "vision_endpoint" {
   type = string
 }

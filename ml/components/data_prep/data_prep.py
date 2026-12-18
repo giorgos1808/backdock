@@ -44,7 +44,7 @@ def build_features(history: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
     history["lag_2"] = grouped.shift(2)
     history["rolling_avg_3"] = grouped.transform(lambda s: s.shift(1).rolling(3, min_periods=1).mean())
     history["month"] = history["order_date"].dt.month
-    history["day_of_week"] = history["order_date"].dt.dayofweek
+    history["day_of_week"] = history["order_date"].dt.day_of_week
 
     supplier_categorical = history["supplier_name"].astype("category")
     history["supplier_code"] = supplier_categorical.cat.codes
@@ -54,12 +54,79 @@ def build_features(history: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
     return features, category_mapping
 
 
-def split(features: pd.DataFrame, seed: int = 42) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
-    shuffled = features.sample(frac=1, random_state=seed).reset_index(drop=True)
-    n = len(shuffled)
+def _holdout_bounds(n: int) -> tuple[int, int] | None:
+    """Exclusive (train_end, val_end) for one product's `n` feature rows.
+
+    None means the product stays entirely in train. Fewer than three feature
+    rows cannot put history in train and a later point in both validation and
+    test; holding them out would score a product the model never saw, or leave
+    validation empty for early stopping.
+    """
+    if n < 3:
+        return None
+    # Same 70/15/15 fractions the shuffled split used, so slice sizes stay
+    # comparable. Floors, not a shuffle.
     train_end = int(n * 0.7)
     val_end = int(n * 0.85)
-    return shuffled.iloc[:train_end], shuffled.iloc[train_end:val_end], shuffled.iloc[val_end:]
+    # At n == 3 the floors are train 2 / val 0 / test 1. Force one row into
+    # val and one into test so a short-but-usable product still has a later
+    # holdout, and the rest stays in train where the history is.
+    if train_end < 1 or val_end <= train_end or val_end >= n:
+        train_end = n - 2
+        val_end = n - 1
+    return train_end, val_end
+
+
+def _assemble(parts: list[pd.DataFrame], columns: pd.Index) -> pd.DataFrame:
+    if not parts:
+        return pd.DataFrame(columns=columns)
+    return pd.concat(parts, ignore_index=True)
+
+
+def split(features: pd.DataFrame, seed: int = 42) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+    """Chronological, per-product split. Train on earlier orders, test on later ones.
+
+    `seed` is accepted so callers that used to request a reproducible shuffle
+    keep working. The cut follows order_date, so the seed does not change it.
+
+    Feature rows are built first, with lag and rolling columns that only look
+    backward (see build_features). Cutting each product into a time prefix
+    then means a training row cannot contain a validation or test quantity.
+    The shuffled split could: a later order landed in train and its lag was
+    an earlier order that landed in test, so test MAPE was optimistic and the
+    gate in evaluate.py could register a model that loses on future orders.
+
+    The first validation and test rows do still use the preceding orders as
+    lags, including orders from an earlier slice. That is the history scoring
+    has at that date, not a leak of the future into the fit. A purge gap the
+    length of the lookback (lag_2 is 2, rolling_avg_3 reaches back 3) would
+    erase validation and test on the ~12-period series this pipeline trains on.
+
+    A product with fewer than three feature rows is left in train. It has no
+    later point to score without giving up the history the model would learn
+    from.
+    """
+    del seed  # chronological; kept so split(features, seed=...) does not break
+
+    columns = features.columns
+    train_parts: list[pd.DataFrame] = []
+    val_parts: list[pd.DataFrame] = []
+    test_parts: list[pd.DataFrame] = []
+
+    # sort=True so the same rows always come out in the same product order,
+    # independent of the order the query happened to return.
+    for _, group in features.groupby("product_id", sort=True):
+        ordered = group.sort_values("order_date", kind="mergesort")
+        bounds = _holdout_bounds(len(ordered))
+        if bounds is None:
+            train_parts.append(ordered)
+            continue
+        train_end, val_end = bounds
+        train_parts.append(ordered.iloc[:train_end])
+        val_parts.append(ordered.iloc[train_end:val_end])
+        test_parts.append(ordered.iloc[val_end:])
+
+    return _assemble(train_parts, columns), _assemble(val_parts, columns), _assemble(test_parts, columns)
 
 
 def fetch_database_url(key_vault_url: str, managed_identity_client_id: str | None) -> str:

@@ -74,6 +74,17 @@ the old code can't run against the new schema, you need the downgrade too —
 which is why additive migrations (add nullable column, backfill, then make it
 non-null in a later release) are strongly preferred over destructive ones.
 
+The `products.normalized_name` migration is not purely additive. Before it
+creates the unique index it merges catalog rows that fold to the same name
+(oldest row kept; order items, labels, and forecasts repointed). Downgrading
+drops the column and the index; it does not restore the rows it merged. If
+the migration refuses to add the index, the error names the normalized names
+that still collide — rename or merge those by hand and run it again.
+
+A scan, order, or label whose database write fails has its blob deleted. If
+that delete also fails, the log names the blob (`left in storage after a
+failed save and needs cleanup`) — that name is the cleanup list.
+
 ## The app is up but returning errors
 
 1. **Logs:**
@@ -126,11 +137,11 @@ reached GitHub was captured.
 Things that will make an incident worse than it needs to be, roughly in
 priority order:
 
-- **No `/healthz` or `/readyz` route.** Container Apps can't distinguish a
-  booted-but-broken revision from a healthy one, so a revision that starts
-  but can't reach Postgres will still be given traffic, and the deploy
-  pipeline has nothing to smoke-test. This is the single highest-value fix
-  outstanding.
+- **Shared API key, not per-user sign-in.** Every route except `/healthz`,
+  `/readyz` and `/login` needs a key from `BACKDOCK_API_KEYS` (Key Vault
+  secret `backdock-api-keys`). To rotate: set the secret to `old,new`,
+  restart the revision, move clients to the new key, then set it to `new`
+  and restart again. There is no per-user audit trail.
 - **No alerting.** Grafana has the data but nothing pages on it. Container
   Apps availability and the `crm.*` error counters are the obvious first
   alert rules.

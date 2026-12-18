@@ -1,12 +1,15 @@
 from datetime import UTC, datetime
 
 from azure.core.exceptions import HttpResponseError, ResourceNotFoundError
-from flask import Blueprint, Response, current_app, jsonify, render_template, request
+from flask import Blueprint, current_app, jsonify, render_template, request
 from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
 
 from app.extensions import db
 from app.models import SEARCH_VECTOR_SQL, Scan, ScanReview
 from app.services.scans import ALLOWED_EXTENSIONS, allowed_file, create_scan_from_upload
+from app.services.storage import StorageUploadError
+from app.services.uploads import UploadError, safe_file_response, unsupported_type_message
 
 scans_bp = Blueprint("scans", __name__)
 
@@ -21,12 +24,21 @@ def scan():
         return jsonify({"error": "No file selected"}), 400
 
     if not allowed_file(file.filename):
-        return jsonify({"error": f"Unsupported file type. Allowed: {sorted(ALLOWED_EXTENSIONS)}"}), 400
+        return jsonify({"error": unsupported_type_message(ALLOWED_EXTENSIONS)}), 400
 
     try:
         scan_record = create_scan_from_upload(file)
+    except UploadError as exc:
+        return jsonify({"error": str(exc)}), 400
     except HttpResponseError as exc:
-        return jsonify({"error": "Azure Image Analysis request failed", "details": str(exc)}), 502
+        # Log the Azure error. Do not put it in the body: it can include
+        # request ids and endpoint details the caller does not need.
+        current_app.logger.warning("Azure Image Analysis request failed: %s", exc)
+        return jsonify({"error": "Azure Image Analysis request failed"}), 502
+    except StorageUploadError as exc:
+        return jsonify({"error": str(exc)}), 502
+    except SQLAlchemyError:
+        return jsonify({"error": "Could not save the scan"}), 500
 
     response = {"id": str(scan_record.id), "lines": (scan_record.ocr_text or "").splitlines()}
 
@@ -95,7 +107,7 @@ def get_scan_image(scan_id):
     except ResourceNotFoundError:
         return jsonify({"error": "Image not found in storage"}), 404
 
-    return Response(data, mimetype=content_type)
+    return safe_file_response(data, content_type, download_name=f"scan-{scan_id}")
 
 
 @scans_bp.route("/scans/labels", methods=["GET"])

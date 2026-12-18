@@ -38,3 +38,10 @@ class Config:
     AZURE_ML_WORKSPACE_NAME = os.environ.get("AZURE_ML_WORKSPACE_NAME")
 
     LOCAL_FORECAST_MODEL_PATH = os.environ.get("LOCAL_FORECAST_MODEL_PATH")
+
+    # Authentication (see app/auth.py). APP_ENV defaults to production so a
+    # deployment that forgets to set it fails closed rather than open.
+    APP_ENV = os.environ.get("APP_ENV", "production")
+    BACKDOCK_API_KEYS_RAW = os.environ.get("BACKDOCK_API_KEYS")
+    AUTH_DISABLED_RAW = os.environ.get("AUTH_DISABLED")
+    SECRET_KEY = os.environ.get("SECRET_KEY")

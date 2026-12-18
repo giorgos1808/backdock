@@ -21,6 +21,7 @@ from app.routes.v2 import (
     _take_upload,
     _wants_json,
 )
+from tests.conftest import TEST_API_KEY
 
 AZURE_LEAK = "zz-azure-exc-9f3c-do-not-render"
 EXTRACTING = "Extracting the document…"
@@ -159,7 +160,7 @@ def test_camera_page_marks_the_submit_control_busy_while_extracting(client):
 
 def test_desktop_upload_page_marks_the_submit_control_busy_while_extracting(app):
     with app.app_context(), _stub_desktop_queries():
-        html = app.test_client().get("/v2/desktop/orders/scan").get_data(as_text=True)
+        html = app.test_client().get("/v2/desktop/orders/scan", headers={"X-API-Key": TEST_API_KEY}).get_data(as_text=True)
 
     _assert_extracting_listener(html)
     assert 'id="desktop-order-upload"' in html

@@ -46,6 +46,30 @@ resource "azurerm_postgresql_flexible_server_firewall_rule" "allowed_ips" {
   end_ip_address   = each.value
 }
 
+# Not folded into allowed_ips: that for_each has to be known at plan time,
+# and the NAT address is not until the public IP has been created.
+resource "azurerm_postgresql_flexible_server_firewall_rule" "nat_gateway" {
+  count     = var.public_network_access_enabled && var.create_nat_gateway_rule ? 1 : 0
+  name      = "allow-container-apps-nat"
+  server_id = azurerm_postgresql_flexible_server.main.id
+  # coalesce so a null IP (rule not created) still type-checks. The 0.0.0.0
+  # fallback is never applied: count is 0 in that case.
+  start_ip_address = coalesce(var.nat_gateway_ip, "0.0.0.0")
+  end_ip_address   = coalesce(var.nat_gateway_ip, "0.0.0.0")
+}
+
+# Azure's special rule: 0.0.0.0–0.0.0.0 means "Azure services", not the
+# whole internet. It is still every Azure IP in every tenant. Off unless
+# explicitly requested — the NAT IP rule above is the tight path.
+resource "azurerm_postgresql_flexible_server_firewall_rule" "azure_services" {
+  #checkov:skip=CKV2_AZURE_26: Opt-in (postgres_allow_azure_services, default false). Azure's allow-Azure-services rule, not 0.0.0.0/0. Dev uses the NAT gateway rule instead.
+  count            = var.public_network_access_enabled && var.allow_azure_services ? 1 : 0
+  name             = "allow-azure-services"
+  server_id        = azurerm_postgresql_flexible_server.main.id
+  start_ip_address = "0.0.0.0"
+  end_ip_address   = "0.0.0.0"
+}
+
 resource "azurerm_postgresql_flexible_server_database" "main" {
   name      = var.database_name
   server_id = azurerm_postgresql_flexible_server.main.id

@@ -140,17 +140,48 @@ Blob Storage with `DefaultAzureCredential`, falling back to key-based
 authentication where a key is set. No credentials are stored in this
 repository, and none should ever be committed to it.
 
+### Authentication
+
+Every route requires an API key except `/healthz` (liveness), `/readyz`
+(readiness: checks the database), `/login` and static files. Keys come from
+`BACKDOCK_API_KEYS`, a comma-separated list (several keys allow rotation).
+
+- **API clients** send `Authorization: Bearer <key>` or `X-API-Key: <key>`.
+  Without one, API requests get 401.
+- **Browsers** are redirected to `/login`, enter the key once, and get a
+  signed, HttpOnly, SameSite=Lax session cookie (Secure outside
+  development/test) for 12 hours. The cookie holds a fingerprint of the key,
+  never the key itself, and removing a key from `BACKDOCK_API_KEYS` ends its
+  sessions. Cookie-backed form posts must come from the same origin (a basic
+  CSRF guard). There is a "Sign out" button in the v1 header; the v2 pages
+  have none yet, so sign out from any v1 page or `POST /logout`.
+- **Fails closed.** `APP_ENV` defaults to `production`. There, an empty
+  `BACKDOCK_API_KEYS` makes every protected route answer 503.
+  `AUTH_DISABLED=true` turns authentication off, but only when `APP_ENV` is
+  `development` or `test`; anywhere else it is ignored and logged.
+- Optional `SECRET_KEY` signs the session cookie. If it is unset, a key
+  derived from `BACKDOCK_API_KEYS` is used, so rotating the API keys also
+  invalidates sessions.
+
+In Azure, Terraform generates the key (or takes `app_api_keys`), stores it
+in Key Vault as `backdock-api-keys`, and injects it into the Container App.
+Read it with
+`az keyvault secret show --vault-name <vault> --name backdock-api-keys --query value -o tsv`.
+
+This is a single shared-secret scheme: anyone with a key has full access, and
+there are no per-user accounts or audit trail. Microsoft Entra ID sign-in
+(Container Apps built-in authentication) is the natural next step for named
+users.
+
 ## Status
 
 The Document Intelligence field mappings are verified against live API
 responses rather than written from the documentation, and the Greek expiry and
 lot-number keywords follow EU labelling conventions.
 
-Known gaps, in rough priority: there is no health endpoint, so a
-booted-but-broken revision is indistinguishable from a healthy one; there is
-no alerting; no backup restore has been drilled; and there is no
-authentication in front of the app. Do not put real customer data behind an
-internet-reachable deployment until that last one is addressed.
+Known gaps, in rough priority: authentication is a shared API key rather
+than per-user sign-in (see Authentication above); there is no alerting; and
+no backup restore has been drilled.
 
 ## Licence
 

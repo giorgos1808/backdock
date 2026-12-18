@@ -2,7 +2,7 @@
 
 Needs Postgres. Azure is never called: extraction is patched to raise, and
 the raised text must not show up in the HTML. v1 ``POST /scan`` still returns
-its JSON body, including Azure's ``details``.
+its JSON body, and that body does not include Azure's exception text.
 """
 
 import io
@@ -230,11 +230,11 @@ def test_oversized_label_upload_rerenders_that_orders_camera(client, scanned_ord
     assert "UP-1" in text
 
 
-def test_v1_scan_still_returns_azure_details_as_json(client):
+def test_v1_scan_returns_json_without_azure_exception_text(client):
     with patch("app.routes.scans.create_scan_from_upload", side_effect=_azure_error()):
         response = client.post(
             "/scan",
-            data={"image": (io.BytesIO(b"\xff\xd8"), "crate.jpg")},
+            data={"image": (io.BytesIO(b"\xff\xd8\xff"), "crate.jpg")},
             headers=JSON_HEADERS,
         )
 
@@ -242,7 +242,8 @@ def test_v1_scan_still_returns_azure_details_as_json(client):
     assert response.is_json
     body = response.get_json()
     assert body["error"] == "Azure Image Analysis request failed"
-    assert AZURE_LEAK in body["details"]
+    assert "details" not in body
+    assert AZURE_LEAK not in response.get_data(as_text=True)
 
 
 def test_v1_oversize_is_still_413_and_not_the_v2_form(client):

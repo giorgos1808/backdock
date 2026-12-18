@@ -78,6 +78,18 @@ variable "compute_max_instances" {
   default = 1
 }
 
+variable "associate_nat_gateway" {
+  description = "Attach nat_gateway_id to the compute subnet. Separate from the ID so count does not depend on an ID that is unknown until apply."
+  type        = bool
+  default     = false
+}
+
+variable "nat_gateway_id" {
+  description = "NAT gateway the compute subnet should egress through when associate_nat_gateway is true, so a training job reaches a public Postgres server from the allowlisted IP. Null in private-networking mode."
+  type        = string
+  default     = null
+}
+
 variable "management_ip_allowlist" {
   description = "Public IPs allowed through the ML storage account's firewall in addition to the private endpoint. Bare IPs only, no /32 (Azure rejects it)."
   type        = list(string)

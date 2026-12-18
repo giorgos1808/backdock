@@ -9,10 +9,11 @@ resource "azurerm_storage_account" "main" {
 
   # Public network access stays "enabled" so the firewall below governs the
   # public path (default-deny + explicit IP allowlist) instead of an
-  # all-or-nothing switch. The private endpoint below is a separate path that
-  # the firewall doesn't apply to at all — the app always reaches this
-  # account through it; management_ip_allowlist is only for operators/CI
-  # working from outside the VNet.
+  # all-or-nothing switch. A private endpoint, when create_private_endpoints
+  # is true, is a separate path the firewall doesn't apply to. Container
+  # Apps is not a trusted service, so bypass = AzureServices does not let
+  # the app through — in public-networking mode root puts the NAT gateway
+  # IP in management_ip_allowlist, and that is the path the replica uses.
   public_network_access_enabled = true
 
   network_rules {
