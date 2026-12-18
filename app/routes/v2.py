@@ -87,15 +87,24 @@ def _age(label, now=None) -> str:
 
 
 def _desktop_context(active: str) -> dict:
-    """Sidebar counts every desktop page needs, computed once here so no
-    desktop route forgets one and the sidebar goes quietly blank.
+    """Shared context for every page that extends base_desktop.html.
+
+    Sidebar counts live here so a desktop route can't forget one and leave
+    the sidebar quietly blank. The top-bar date and the footer user chrome
+    do too: the base template always renders them, and only the dashboard
+    used to pass them, so every other desktop page showed a blank date and
+    an empty avatar.
     """
+    now = datetime.now(UTC)
     return {
         "active": active,
         "orders_count": SupplierOrder.query.count(),
         "open_exceptions_count": ProductLabel.query.filter(
             ProductLabel.match_status.in_(OPEN_EXCEPTION_STATUSES)
         ).count(),
+        "today_full": now.strftime("%A %d %B %Y · %H:%M"),
+        "user_initials": "BD",
+        "user_name": "Backdock",
     }
 
 
@@ -666,9 +675,6 @@ def dashboard():
     return render_template(
         "v2/dashboard.html",
         **_desktop_context("overview"),
-        today_full=now.strftime("%A %d %B %Y · %H:%M"),
-        user_initials="BD",
-        user_name="Backdock",
         orders_today_count=len(orders_today),
         orders_today_open=orders_today_open,
         orders_today_reconciled=orders_today_reconciled,
