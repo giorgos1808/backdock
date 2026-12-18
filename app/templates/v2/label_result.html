@@ -39,17 +39,25 @@
   </div>
 
   {% if label.expiration_date %}
-  <div class="bd-card" style="border-color: {{ 'var(--bd-tint-attention-border)' if shelf_life_days is not none and shelf_life_days < 60 else 'var(--bd-line)' }}; border-left: 3px solid {{ 'var(--bd-attention)' if shelf_life_days is not none and shelf_life_days < 60 else 'var(--bd-line)' }};">
+  {% set expired_on_arrival = shelf_life_days is not none and shelf_life_days <= 0 %}
+  {% set short_dated = shelf_life_days is not none and shelf_life_days > 0 and shelf_life_days < 60 %}
+  <div class="bd-card" style="border-color: {{ 'var(--bd-tint-expired-border)' if expired_on_arrival else ('var(--bd-tint-attention-border)' if short_dated else 'var(--bd-line)') }}; border-left: 3px solid {{ 'var(--bd-expired)' if expired_on_arrival else ('var(--bd-attention)' if short_dated else 'var(--bd-line)') }};">
     <div class="bd-flex" style="align-items: center; justify-content: space-between;">
       <span class="bd-eyebrow">Best before</span>
-      {% if shelf_life_days is not none and shelf_life_days < 60 %}
+      {% if expired_on_arrival %}
+      <span class="bd-chip bd-chip--danger">Expired</span>
+      {% elif short_dated %}
       <span class="bd-chip bd-chip--warning">Short-dated</span>
       {% endif %}
     </div>
     <div class="bd-display" style="font-size: 30px; margin-top: 10px;">{{ label.expiration_date.strftime("%d %b %Y") }}</div>
-    {% if shelf_life_days is not none %}
+    {% if expired_on_arrival %}
     <div class="bd-flex" style="align-items: baseline; gap: 7px; margin-top: 6px;">
-      <span class="bd-display" style="font-size: 19px; color: {{ 'var(--bd-attention)' if shelf_life_days < 60 else 'var(--bd-ink)' }};">{{ shelf_life_days }}</span>
+      <span class="bd-display" style="font-size: 19px; color: var(--bd-expired);">Expired on arrival</span>
+    </div>
+    {% elif shelf_life_days is not none %}
+    <div class="bd-flex" style="align-items: baseline; gap: 7px; margin-top: 6px;">
+      <span class="bd-display" style="font-size: 19px; color: {{ 'var(--bd-attention)' if short_dated else 'var(--bd-ink)' }};">{{ shelf_life_days }}</span>
       <span class="bd-subtle">days of shelf life left</span>
     </div>
     {% endif %}
@@ -58,6 +66,9 @@
   <div class="bd-card bd-empty">No expiry date detected on this label.</div>
   {% endif %}
 
+  {% set exception_url = url_for('v2.exception', order_id=label.order_id, label_id=label.id) %}
+  {% set reassign_url = url_for('v2.exception', order_id=label.order_id, label_id=label.id, _anchor='reassign') %}
+  {% if label.match_status == "matched" %}
   <form method="post" action="{{ url_for('v2.accept_label', order_id=label.order_id, label_id=label.id) }}">
     <div class="bd-card bd-flex-col" style="gap: 12px;">
       <div class="bd-flex-col" style="gap: 2px;">
@@ -83,11 +94,18 @@
         <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12.6l5 5L20 6.6"></path></svg>
         Accept &amp; scan next
       </button>
-      <a class="bd-btn bd-btn--ghost" href="{{ url_for('v2.receiving', order_id=label.order_id) }}">Not this item — reassign</a>
+      <a class="bd-btn bd-btn--ghost" href="{{ reassign_url }}">Not this item — reassign</a>
     </div>
   </form>
+  {% else %}
+  <div class="bd-flex-col bd-gap-8">
+    <a class="bd-btn bd-btn--primary" href="{{ exception_url }}">Resolve exception</a>
+    <a class="bd-btn bd-btn--ghost" href="{{ reassign_url }}">Not this item — reassign</a>
+  </div>
+  {% endif %}
 </div>
 
+{% if label.match_status == "matched" %}
 <script>
   function bdStep(delta) {
     var input = document.getElementById("bd-qty");
@@ -95,4 +113,5 @@
     input.value = Math.max(0, next);
   }
 </script>
+{% endif %}
 {% endblock %}

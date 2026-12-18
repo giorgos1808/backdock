@@ -9,6 +9,7 @@
   </div>
 
   {% if in_progress %}
+  {% set progress = in_progress.progress %}
   <div class="bd-section">
     <span class="bd-eyebrow">In progress</span>
     <a class="bd-card bd-flex-col" style="gap: 12px; display: flex;" href="{{ url_for('v2.receiving', order_id=in_progress.order.id) }}">
@@ -16,14 +17,10 @@
         <span class="bd-h3" style="font-size: 16px;">{{ in_progress.order.supplier_name or "Unknown supplier" }}</span>
         <span class="bd-subtle">started {{ in_progress.started_at.strftime("%H:%M") }}</span>
       </div>
-      <div class="bd-subtle" style="margin-top: -8px;">Order {{ in_progress.order.order_number or in_progress.order.id }} &middot; {{ in_progress.total }} line items</div>
-      <div class="bd-progress">
-        <div class="bd-progress__seg--matched" style="flex-grow: {{ in_progress.matched or 0.0001 }};"></div>
-        <div class="bd-progress__seg--expired" style="flex-grow: {{ in_progress.flagged or 0.0001 }};"></div>
-        <div class="bd-progress__seg--waiting" style="flex-grow: {{ in_progress.waiting or 0.0001 }};"></div>
-      </div>
+      <div class="bd-subtle" style="margin-top: -8px;">Order {{ in_progress.order.order_number or in_progress.order.id }} &middot; {{ progress.total }} line items</div>
+      {% include "v2/_line_progress.html" %}
       <div class="bd-flex" style="align-items: center; justify-content: space-between; gap: 10px;">
-        <span class="bd-subtle">{{ in_progress.matched }} received &middot; {{ in_progress.flagged }} flagged &middot; {{ in_progress.waiting }} to go</span>
+        <span class="bd-subtle">{{ progress.matched }} received &middot; {{ progress.expired }} expired &middot; {{ progress.missing }} to go{% if progress.unmatched %} &middot; {{ progress.unmatched }} unmatched{% endif %}{% if progress.no_order %} &middot; {{ progress.no_order }} no order{% endif %}</span>
         <span style="font-size: 14px; font-weight: 600; color: var(--bd-steel);">Continue</span>
       </div>
     </a>
@@ -33,8 +30,8 @@
   <div class="bd-section">
     <div class="bd-flex bd-gap-8" style="align-items: center;">
       <span class="bd-eyebrow">Needs a decision</span>
-      {% if flagged_labels %}
-      <span class="bd-chip bd-chip--danger">{{ flagged_labels | length }}</span>
+      {% if open_exception_count %}
+      <span class="bd-chip bd-chip--danger">{{ open_exception_count }}</span>
       {% endif %}
     </div>
 
@@ -45,16 +42,19 @@
         <div class="bd-row__body">
           <span class="bd-row__title">{{ label.product_name or "Unrecognised product" }}</span>
           {% if label.match_status == "expired" %}
-          <span class="bd-row__meta" style="color: var(--bd-expired);">Expired on arrival &middot; {{ label.expiration_date.strftime("%d %b") }} &middot; order {{ label.order.order_number or label.order_id }}</span>
+          <span class="bd-row__meta" style="color: var(--bd-expired);">Expired on arrival &middot; {{ label.expiration_date.strftime("%d %b") }} &middot; order {{ label.order.order_number or label.order_id if label.order else label.order_id }}</span>
           {% elif label.match_status == "no_order" %}
-          <span class="bd-row__meta" style="color: var(--bd-attention);">Order {{ label.order.order_number or label.order_id }} has no line items to match</span>
+          <span class="bd-row__meta" style="color: var(--bd-attention);">{% if label.order %}Order {{ label.order.order_number or label.order_id }} has no line items to match{% else %}Not on an order{% endif %}</span>
           {% else %}
-          <span class="bd-row__meta" style="color: var(--bd-attention);">No line matched &middot; best score {{ label.match_score | round | int if label.match_score is not none else "—" }} &middot; order {{ label.order.order_number or label.order_id }}</span>
+          <span class="bd-row__meta" style="color: var(--bd-attention);">No line matched &middot; best score {{ label.match_score | round | int if label.match_score is not none else "—" }} &middot; order {{ label.order.order_number or label.order_id if label.order else label.order_id }}</span>
           {% endif %}
         </div>
       </a>
       {% endfor %}
     </div>
+    {% if open_exception_count > flagged_labels | length %}
+    <span class="bd-caption">Showing {{ flagged_labels | length }} of {{ open_exception_count }}</span>
+    {% endif %}
     {% else %}
     <div class="bd-card bd-empty">Nothing needs a decision right now.</div>
     {% endif %}
