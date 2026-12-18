@@ -2,10 +2,6 @@ variable "resource_group_name" {
   type = string
 }
 
-variable "location" {
-  type = string
-}
-
 variable "name_prefix" {
   type = string
 }
@@ -29,14 +25,6 @@ variable "acr_name" {
 }
 
 variable "acr_login_server" {
-  type = string
-}
-
-variable "acr_id" {
-  type = string
-}
-
-variable "key_vault_id" {
   type = string
 }
 

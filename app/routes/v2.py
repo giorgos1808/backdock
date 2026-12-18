@@ -5,11 +5,13 @@ from collections import Counter
 from collections.abc import Mapping
 from datetime import UTC, date, datetime, timedelta
 from itertools import chain
+from urllib.parse import parse_qs, urlsplit
 
 from azure.core.exceptions import HttpResponseError
-from flask import Blueprint, abort, jsonify, redirect, render_template, request, url_for
+from flask import Blueprint, abort, current_app, jsonify, redirect, render_template, request, url_for
 from sqlalchemy import and_, func
 from sqlalchemy.exc import SQLAlchemyError
+from werkzeug.exceptions import RequestEntityTooLarge
 
 from app.extensions import db
 from app.models import OrderItem, Product, ProductForecast, ProductLabel, Scan, SupplierOrder
@@ -21,29 +23,125 @@ from app.services.forecasting import (
     range_from_history,
 )
 from app.services.labels import create_label_from_upload
+from app.services.navigation import safe_return_to
 from app.services.orders import create_order_from_upload
 from app.services.reconciliation import MATCH_THRESHOLD, order_status, reconciliation_summary
+from app.services.scans import allowed_file, create_scan_from_upload
 from app.services.storage import StorageUploadError
 from app.services.uploads import UploadError
+from app.services.v2_display import (
+    document_title,
+    forecast_comparison_label,
+    forecast_method_display,
+    line_progress,
+    line_unit,
+    restored_match_status,
+)
 
 CONFIDENCE_FLAG_THRESHOLD = 0.80
 
 v2_bp = Blueprint("v2", __name__, url_prefix="/v2")
 
 FLAGGED_LIMIT = 5
+PHONE_ORDERS_CAP = 60
+DESKTOP_ORDERS_CAP = 300
 RECENT_ORDERS_SCAN_WINDOW = 30
-RESOLVE_ACTIONS = {"reject", "accept_anyway", "reassign"}
+RESOLVE_ACTIONS = {"reject", "accept_anyway", "reassign", "undo"}
+# Skip walks every open exception only when the screen was opened from a
+# global queue (the dashboard queue, the desktop exceptions table). From an
+# order's own receiving screen it stays on that order.
+EXCEPTION_QUEUE_SCOPE = "queue"
+UPLOADS_LIMIT = 40
+ORDER_UPLOAD_EXTENSIONS = {"png", "jpg", "jpeg", "pdf"}
+
+# Shown inside the form. Azure exception text never goes in these strings.
+UPLOAD_MISSING_FILE = "Choose a file to upload."
+UPLOAD_BAD_ORDER_TYPE = "That file type isn't supported. Use a PDF, PNG, or JPG."
+UPLOAD_BAD_IMAGE_TYPE = "That file type isn't supported. Use a PNG, JPG, or similar image."
+UPLOAD_ORDER_FAILED = "We couldn't extract that document. Try again in a moment."
+UPLOAD_LABEL_FAILED = "We couldn't read that label. Try again in a moment."
+UPLOAD_IMAGE_FAILED = "We couldn't read that image. Try again in a moment."
+UPLOAD_TOO_LARGE = "That file is larger than 10 MB. Choose a smaller one."
+
+RESOLVE_BAD_ACTION = "Choose reject, mark down, reassign, or undo."
+RESOLVE_ACCEPT_EXPIRED_ONLY = "Only an expired label can be marked down."
+RESOLVE_UNDO_HANDLED_ONLY = "Only a rejected or marked-down label can be undone."
+RESOLVE_BAD_LINE = "Choose a line from this order before assigning the label."
 
 
 def _wants_json() -> bool:
-    return request.accept_mimetypes.best == "application/json" or request.is_json
+    """True only for an explicit JSON or XHR client.
+
+    A browser form POST asks for HTML (or sends no preference) and is not a
+    JSON body. Those stay on the screen that was submitted.
+    """
+    if request.is_json or request.headers.get("X-Requested-With") == "XMLHttpRequest":
+        return True
+    return request.accept_mimetypes.best == "application/json"
 
 
-def _upload_failed(message: str, status: int):
-    """JSON for API clients; the HTML error page for the camera form."""
+def _return_to() -> str | None:
+    """Allowlisted caller for Back, taken from the ``return_to`` query param."""
+    return safe_return_to(request.args.get("return_to"))
+
+
+def _queue_scope() -> bool:
+    return request.args.get("scope") == EXCEPTION_QUEUE_SCOPE
+
+
+def _same_path(url: str, path: str) -> bool:
+    return urlsplit(url).path.rstrip("/") == path.rstrip("/")
+
+
+def _receiving_url(order_id, caller: str | None = None) -> str:
+    values = {"order_id": order_id}
+    if caller:
+        values["return_to"] = caller
+    return url_for("v2.receiving", **values)
+
+
+def _sticky_caller(caller: str | None, order_id) -> str | None:
+    """The original caller, unwrapping a receiving URL used as ``return_to``.
+
+    Child screens pass the receiving URL itself so Back returns there. That
+    URL may carry the desktop caller as its own ``return_to``; camera and
+    re-scan need the desktop caller, not the receiving URL nested again.
+    """
+    if not caller:
+        return None
+    if not _same_path(caller, url_for("v2.receiving", order_id=order_id)):
+        return caller
+    nested = parse_qs(urlsplit(caller).query).get("return_to", [None])[0]
+    return safe_return_to(nested)
+
+
+def _next_open_label(label, *, same_order: bool):
+    query = ProductLabel.query.filter(
+        ProductLabel.match_status.notin_(["matched", "rejected", "accepted_expired"]),
+        ProductLabel.id != label.id,
+        ProductLabel.order_id.isnot(None),
+    )
+    if same_order:
+        query = query.filter(ProductLabel.order_id == label.order_id)
+    return query.order_by(ProductLabel.created_at.desc()).first()
+
+
+def _upload_failure(render, *, message: str, status: int):
+    """JSON when the client asked for it; the same form again otherwise.
+
+    ``render(message, status)`` re-renders the camera or the desktop upload
+    screen. A browser must not land on Flask's generic error page. ``message``
+    is one we wrote — never Azure's exception text.
+
+    Image Analysis and Document Intelligence failures do not come through
+    here. Those always re-render the form, including when ``Accept`` is
+    ``application/json``, so a camera post cannot fall through to a JSON body.
+    Storage, database, and content-check failures do honour ``_wants_json``,
+    which is how an API client of these routes still gets ``{"error": ...}``.
+    """
     if _wants_json():
         return jsonify({"error": message}), status
-    abort(status, description=message)
+    return render(message, status)
 
 
 def _ordinal(n: int) -> str:
@@ -78,11 +176,21 @@ def _repeat_offender_note(label) -> str | None:
     )
     if count <= 1:
         return None
-    return f"{_ordinal(count)} short-dated delivery from {supplier} in 90 days. Rejecting adds it to the supplier report."
+    return f"{_ordinal(count)} short-dated delivery from {supplier} in 90 days."
 
 
 def _today_label() -> str:
     return datetime.now(UTC).strftime("%a %d %b")
+
+
+@v2_bp.context_processor
+def _v2_display_helpers():
+    return {
+        "document_title": document_title,
+        "line_unit": line_unit,
+        "forecast_method_display": forecast_method_display,
+        "forecast_comparison_label": forecast_comparison_label,
+    }
 
 
 OPEN_EXCEPTION_STATUSES = ["unmatched", "expired", "no_order"]
@@ -99,15 +207,24 @@ def _age(label, now=None) -> str:
 
 
 def _desktop_context(active: str) -> dict:
-    """Sidebar counts every desktop page needs, computed once here so no
-    desktop route forgets one and the sidebar goes quietly blank.
+    """Shared context for every page that extends base_desktop.html.
+
+    Sidebar counts live here so a desktop route can't forget one and leave
+    the sidebar quietly blank. The top-bar date and the footer user chrome
+    do too: the base template always renders them, and only the dashboard
+    used to pass them, so every other desktop page showed a blank date and
+    an empty avatar.
     """
+    now = datetime.now(UTC)
     return {
         "active": active,
         "orders_count": SupplierOrder.query.count(),
         "open_exceptions_count": ProductLabel.query.filter(
             ProductLabel.match_status.in_(OPEN_EXCEPTION_STATUSES)
         ).count(),
+        "today_full": now.strftime("%A %d %B %Y · %H:%M"),
+        "user_initials": "BD",
+        "user_name": "Backdock",
     }
 
 
@@ -117,9 +234,7 @@ def _find_in_progress_order():
     through. Not a stored concept (there's no session entity); derived from
     reconciliation state on the fly.
     """
-    orders = (
-        SupplierOrder.query.order_by(SupplierOrder.created_at.desc()).limit(RECENT_ORDERS_SCAN_WINDOW).all()
-    )
+    orders = SupplierOrder.query.order_by(SupplierOrder.created_at.desc()).limit(RECENT_ORDERS_SCAN_WINDOW).all()
     for order in orders:
         if not order.labels:
             continue
@@ -131,29 +246,23 @@ def _find_in_progress_order():
 
 @v2_bp.route("/", methods=["GET"])
 def dock():
-    order, summary = _find_in_progress_order()
+    order, _summary = _find_in_progress_order()
 
     in_progress = None
     if order is not None:
-        matched = summary["matched_items"]
-        flagged = len(summary["problem_labels"])
-        # Approximation: a flagged label doesn't occupy a specific ordered
-        # line in our schema (no matched_order_item_id when unmatched), so
-        # "waiting" is back-computed to make the three segments foot to the
-        # order's total line count for the progress bar.
-        waiting = max(summary["total_items"] - matched - flagged, 0)
+        progress = line_progress(order)
         started_at = min((label.created_at for label in order.labels), default=order.created_at)
         in_progress = {
             "order": order,
-            "matched": matched,
-            "flagged": flagged,
-            "waiting": waiting,
-            "total": summary["total_items"],
+            "progress": progress,
             "started_at": started_at,
         }
 
+    open_exception_count = ProductLabel.query.filter(
+        ProductLabel.match_status.in_(OPEN_EXCEPTION_STATUSES)
+    ).count()
     flagged_labels = (
-        ProductLabel.query.filter(ProductLabel.match_status != "matched")
+        ProductLabel.query.filter(ProductLabel.match_status.in_(OPEN_EXCEPTION_STATUSES))
         .order_by(ProductLabel.created_at.desc())
         .limit(FLAGGED_LIMIT)
         .all()
@@ -165,6 +274,7 @@ def dock():
         today=_today_label(),
         in_progress=in_progress,
         flagged_labels=flagged_labels,
+        open_exception_count=open_exception_count,
         today_date=date.today(),
     )
 
@@ -177,7 +287,11 @@ ORDER_FILTERS = {
 }
 
 
-def _order_rows(limit=60):
+def _order_rows(limit=None):
+    # Read the cap at call time so tests can patch PHONE_ORDERS_CAP.
+    if limit is None:
+        limit = PHONE_ORDERS_CAP
+    orders_total = SupplierOrder.query.count()
     all_orders = SupplierOrder.query.order_by(SupplierOrder.created_at.desc()).limit(limit).all()
 
     rows = []
@@ -187,8 +301,15 @@ def _order_rows(limit=60):
         status = order_status(order, summary)
         if status["tone"] in ORDER_FILTERS["attention"]:
             needs_attention_count += 1
-        rows.append({"order": order, "reconciliation": summary, "status": status})
-    return rows, needs_attention_count
+        rows.append(
+            {
+                "order": order,
+                "reconciliation": summary,
+                "status": status,
+                "progress": line_progress(order),
+            }
+        )
+    return rows, needs_attention_count, orders_total, orders_total > limit
 
 
 def _filter_order_rows(rows, active_filter):
@@ -198,7 +319,7 @@ def _filter_order_rows(rows, active_filter):
 
 @v2_bp.route("/orders", methods=["GET"])
 def orders():
-    rows, needs_attention_count = _order_rows()
+    rows, needs_attention_count, orders_total, orders_truncated = _order_rows()
     active_filter = request.args.get("filter", "all")
 
     return render_template(
@@ -208,6 +329,9 @@ def orders():
         rows=_filter_order_rows(rows, active_filter),
         active_filter=active_filter,
         needs_attention_count=needs_attention_count,
+        orders_total=orders_total,
+        orders_truncated=orders_truncated,
+        orders_cap=PHONE_ORDERS_CAP,
     )
 
 
@@ -218,23 +342,101 @@ def receiving(order_id):
         abort(404)
 
     summary = reconciliation_summary(order)
+    progress = line_progress(order)
     matched_labels = [label for label in order.labels if label.match_status == "matched"]
     problem_labels = [label for label in order.labels if label.match_status in ("unmatched", "expired")]
     no_order_labels = [label for label in order.labels if label.match_status == "no_order"]
+    handled_labels = [label for label in order.labels if label.match_status in ("rejected", "accepted_expired")]
     started_at = min((label.created_at for label in order.labels), default=order.created_at)
+    caller = _return_to()
 
     return render_template(
         "v2/receiving.html",
-        back_url=url_for("v2.orders"),
+        back_url=caller or url_for("v2.orders"),
+        return_to=caller,
+        # Exception links point Back here, so leaving for a label keeps the
+        # desktop caller on this screen's own Back link.
+        resume_here=_receiving_url(order.id, caller),
         order=order,
         status=order_status(order, summary),
-        summary=summary,
+        progress=progress,
         matched_labels=matched_labels,
         problem_labels=problem_labels,
         no_order_labels=no_order_labels,
+        handled_labels=handled_labels,
         started_at=started_at,
         today_date=date.today(),
     )
+
+
+def _render_exception(label, *, error=None, status_code=200):
+    """The exception screen, optionally with an inline error from a form post."""
+    order_id = label.order_id
+    caller = _return_to()
+    queue = _queue_scope()
+    next_label = _next_open_label(label, same_order=not queue)
+    receiving_path = url_for("v2.receiving", order_id=order_id)
+
+    confirm = request.args.get("confirm")
+    if confirm == "accept_anyway" and label.match_status != "expired":
+        confirm = None
+    elif confirm == "reject" and label.match_status not in OPEN_EXCEPTION_STATUSES:
+        confirm = None
+    elif confirm not in ("reject", "accept_anyway"):
+        confirm = None
+
+    screen_values = {"order_id": order_id, "label_id": label.id}
+    if caller:
+        screen_values["return_to"] = caller
+    if queue:
+        screen_values["scope"] = EXCEPTION_QUEUE_SCOPE
+
+    skip_url = None
+    if next_label is not None:
+        skip_values = {"order_id": next_label.order_id, "label_id": next_label.id}
+        if caller:
+            skip_values["return_to"] = caller
+        if queue:
+            skip_values["scope"] = EXCEPTION_QUEUE_SCOPE
+        skip_url = url_for("v2.exception", **skip_values)
+
+    if caller and _same_path(caller, receiving_path):
+        back_to_order = caller
+    else:
+        back_to_order = _receiving_url(order_id, caller)
+
+    sticky = _sticky_caller(caller, order_id)
+    rescan_values = {"mode": "label", "order_id": order_id}
+    if sticky:
+        rescan_values["return_to"] = sticky
+
+    resolve_values = {"order_id": order_id, "label_id": label.id}
+    if caller:
+        resolve_values["return_to"] = caller
+    if queue:
+        resolve_values["scope"] = EXCEPTION_QUEUE_SCOPE
+
+    rendered = render_template(
+        "v2/exception.html",
+        back_url=caller or receiving_path,
+        label=label,
+        matched_item=label.matched_item,
+        match_threshold=MATCH_THRESHOLD,
+        repeat_note=_repeat_offender_note(label),
+        next_label=next_label,
+        skip_url=skip_url,
+        back_to_order=back_to_order,
+        rescan_url=url_for("v2.camera", **rescan_values),
+        resolve_url=url_for("v2.resolve_exception", **resolve_values),
+        confirm=confirm,
+        exception_url=url_for("v2.exception", **screen_values),
+        confirm_reject_url=url_for("v2.exception", **screen_values, confirm="reject"),
+        confirm_accept_url=url_for("v2.exception", **screen_values, confirm="accept_anyway"),
+        error=error,
+    )
+    if status_code != 200:
+        return rendered, status_code
+    return rendered
 
 
 @v2_bp.route("/orders/<uuid:order_id>/labels/<uuid:label_id>/exception", methods=["GET"])
@@ -242,39 +444,45 @@ def exception(order_id, label_id):
     label = db.session.get(ProductLabel, label_id)
     if label is None or label.order_id != order_id:
         abort(404)
+    return _render_exception(label)
 
-    next_label = (
-        ProductLabel.query.filter(
-            ProductLabel.match_status.notin_(["matched", "rejected", "accepted_expired"]),
-            ProductLabel.id != label_id,
-        )
-        .order_by(ProductLabel.created_at.desc())
-        .first()
-    )
 
-    return render_template(
-        "v2/exception.html",
-        back_url=url_for("v2.receiving", order_id=order_id),
-        label=label,
-        matched_item=label.matched_item,
-        match_threshold=MATCH_THRESHOLD,
-        repeat_note=_repeat_offender_note(label),
-        next_label=next_label,
-    )
+def _resolve_form_error(label, *, json_error: str, html_error: str, status_code: int):
+    """JSON clients keep the existing error body. A browser form stays on the page."""
+    if _wants_json():
+        return jsonify({"error": json_error}), status_code
+    return _render_exception(label, error=html_error, status_code=status_code)
 
 
 @v2_bp.route("/orders/<uuid:order_id>/labels/<uuid:label_id>/resolve", methods=["POST"])
 def resolve_exception(order_id, label_id):
     label = db.session.get(ProductLabel, label_id)
     if label is None or label.order_id != order_id:
-        return jsonify({"error": "Label not found"}), 404
+        if _wants_json():
+            return jsonify({"error": "Label not found"}), 404
+        abort(404)
 
-    payload = request.get_json(silent=True) if request.is_json else request.form
+    try:
+        payload = request.get_json(silent=True) if request.is_json else request.form
+    except RequestEntityTooLarge:
+        return _resolve_form_error(
+            label,
+            json_error=UPLOAD_TOO_LARGE,
+            html_error=UPLOAD_TOO_LARGE,
+            status_code=413,
+        )
+
+    # A JSON array (or anything else without .get) is a bad action, not a 500.
     if not isinstance(payload, Mapping):
         payload = {}
     action = payload.get("action")
     if action not in RESOLVE_ACTIONS:
-        return jsonify({"error": f"'action' must be one of {sorted(RESOLVE_ACTIONS)}"}), 400
+        return _resolve_form_error(
+            label,
+            json_error=f"'action' must be one of {sorted(RESOLVE_ACTIONS)}",
+            html_error=RESOLVE_BAD_ACTION,
+            status_code=400,
+        )
 
     if action == "reject":
         label.match_status = "rejected"
@@ -282,8 +490,22 @@ def resolve_exception(order_id, label_id):
         # Only an expired label can be accepted as a mark-down; accepting an
         # unmatched or no-order label this way would file it as expired stock.
         if label.match_status != "expired":
-            return jsonify({"error": "'accept_anyway' only applies to an expired label"}), 409
+            return _resolve_form_error(
+                label,
+                json_error="'accept_anyway' only applies to an expired label",
+                html_error=RESOLVE_ACCEPT_EXPIRED_ONLY,
+                status_code=409,
+            )
         label.match_status = "accepted_expired"
+    elif action == "undo":
+        if label.match_status not in ("rejected", "accepted_expired"):
+            return _resolve_form_error(
+                label,
+                json_error="'undo' only applies to a rejected or marked-down label",
+                html_error=RESOLVE_UNDO_HANDLED_ONLY,
+                status_code=409,
+            )
+        label.match_status = restored_match_status(label)
     elif action == "reassign":
         try:
             item_id = uuid.UUID(str(payload.get("order_item_id")))
@@ -291,7 +513,12 @@ def resolve_exception(order_id, label_id):
             item_id = None
         item = db.session.get(OrderItem, item_id) if item_id else None
         if item is None or item.order_id != order_id:
-            return jsonify({"error": "'order_item_id' must reference a line item on this order"}), 400
+            return _resolve_form_error(
+                label,
+                json_error="'order_item_id' must reference a line item on this order",
+                html_error=RESOLVE_BAD_LINE,
+                status_code=400,
+            )
         label.matched_order_item_id = item.id
         label.match_status = "matched"
 
@@ -303,7 +530,114 @@ def resolve_exception(order_id, label_id):
 
     if _wants_json():
         return jsonify(label.to_dict())
-    return redirect(url_for("v2.receiving", order_id=order_id))
+
+    caller = _return_to()
+    if action == "reassign":
+        if caller and _same_path(caller, url_for("v2.receiving", order_id=order_id)):
+            return redirect(caller)
+        return redirect(_receiving_url(order_id, caller))
+
+    values = {"order_id": order_id, "label_id": label_id}
+    if caller:
+        values["return_to"] = caller
+    if _queue_scope():
+        values["scope"] = EXCEPTION_QUEUE_SCOPE
+    return redirect(url_for("v2.exception", **values))
+
+
+def _file_extension(filename: str) -> str:
+    if "." not in filename:
+        return ""
+    return filename.rsplit(".", 1)[1].lower()
+
+
+def _order_from_request():
+    """Order carried on the upload URL, so a failed post can reopen that camera."""
+    order_id = request.args.get("order_id", type=uuid.UUID)
+    if order_id is None:
+        return None
+    return db.session.get(SupplierOrder, order_id)
+
+
+def _take_upload(field_name: str, *, kind: str):
+    """The uploaded file, or ``(None, message, status)`` when the form should reopen.
+
+    ``kind`` is ``"order"`` (PDF or photo) or ``"image"`` (label and image mode).
+    A body over the 10 MB limit is caught here so the route can re-render the
+    form. These messages never include Azure's exception text.
+    """
+    try:
+        file = request.files.get(field_name)
+    except RequestEntityTooLarge:
+        return None, UPLOAD_TOO_LARGE, 413
+
+    if file is None or not file.filename:
+        return None, UPLOAD_MISSING_FILE, 400
+
+    if kind == "order":
+        if _file_extension(file.filename) not in ORDER_UPLOAD_EXTENSIONS:
+            return None, UPLOAD_BAD_ORDER_TYPE, 400
+    elif not allowed_file(file.filename):
+        return None, UPLOAD_BAD_IMAGE_TYPE, 400
+
+    return file, None, None
+
+
+def _render_camera(*, mode, order, error=None, status_code=200):
+    caller = _return_to()
+
+    def mode_url(target: str) -> str:
+        values = {"mode": target}
+        if order is not None:
+            values["order_id"] = order.id
+        if caller:
+            values["return_to"] = caller
+        return url_for("v2.camera", **values)
+
+    preserved = {}
+    if order is not None:
+        preserved["order_id"] = order.id
+    if caller:
+        preserved["return_to"] = caller
+
+    if mode == "order":
+        form_action = url_for("v2.upload_order", **preserved)
+        file_field, accept = "document", "image/*,.pdf"
+        back_url = caller or url_for("v2.dock")
+        # ``capture="environment"`` forces the camera and hides the file
+        # picker, so a supplier PDF can't be chosen. Photos still capture.
+        capture = False
+    elif mode == "label":
+        label_values = {"order_id": order.id}
+        if caller:
+            label_values["return_to"] = caller
+        form_action = url_for("v2.upload_label", **label_values)
+        file_field, accept = "image", "image/*"
+        back_url = _receiving_url(order.id, caller)
+        capture = True
+    else:
+        form_action = url_for("v2.upload_image", **preserved)
+        file_field, accept = "image", "image/*"
+        back_url = caller or url_for("v2.dock")
+        capture = True
+
+    rendered = render_template(
+        "v2/camera.html",
+        mode=mode,
+        order=order,
+        form_action=form_action,
+        file_field=file_field,
+        accept=accept,
+        back_url=back_url,
+        capture=capture,
+        order_mode_url=mode_url("order"),
+        label_mode_url=mode_url("label") if order is not None else None,
+        image_mode_url=mode_url("image"),
+        error=error,
+    )
+    if status_code != 200:
+        return rendered, status_code
+    return rendered
 
 
 @v2_bp.route("/scan", methods=["GET"])
@@ -312,53 +646,85 @@ def camera():
     if mode not in ("order", "label", "image"):
         mode = "order"
 
-    order = None
-    if mode == "label":
-        order_id = request.args.get("order_id", type=uuid.UUID)
-        order = db.session.get(SupplierOrder, order_id) if order_id else None
-        if order is None:
-            abort(404)
+    order_id = request.args.get("order_id", type=uuid.UUID)
+    # Label mode is per order. Opening it with nothing selected — the dock
+    # camera, or switching back from Order/Image when no order was carried
+    # along — goes to the orders list instead of 404ing an empty lookup.
+    if mode == "label" and order_id is None:
+        return redirect(url_for("v2.orders"))
 
-    if mode == "order":
-        form_action = url_for("v2.upload_order")
-        file_field, accept = "document", "image/*,.pdf"
-        back_url = url_for("v2.dock")
-    elif mode == "label":
-        form_action = url_for("v2.upload_label", order_id=order.id)
-        file_field, accept = "image", "image/*"
-        back_url = url_for("v2.receiving", order_id=order.id)
-    else:
-        form_action = url_for("scans.scan")
-        file_field, accept = "image", "image/*"
-        back_url = url_for("v2.dock")
+    order = db.session.get(SupplierOrder, order_id) if order_id else None
+    if mode == "label" and order is None:
+        abort(404)
+    # Order and Image don't require an order. A missing id there just leaves
+    # the Label segment disabled instead of 404ing the whole camera.
+
+    return _render_camera(mode=mode, order=order)
+
+
+def _camera_failure(mode, order, message, status_code):
+    return _render_camera(mode=mode, order=order, error=message, status_code=status_code)
+
+
+@v2_bp.route("/scan/image", methods=["POST"])
+def upload_image():
+    """Image mode stays inside v2. v1's ``POST /scan`` JSON body is untouched."""
+    order = _order_from_request()
+
+    def render(message, status_code):
+        return _camera_failure("image", order, message, status_code)
+
+    file, message, status_code = _take_upload("image", kind="image")
+    if message:
+        return render(message, status_code)
+
+    try:
+        scan_record = create_scan_from_upload(file)
+    except UploadError as exc:
+        return _upload_failure(render, message=str(exc), status=400)
+    except HttpResponseError:
+        current_app.logger.warning("Image Analysis failed while scanning in v2", exc_info=True)
+        return render(UPLOAD_IMAGE_FAILED, 502)
+    except StorageUploadError as exc:
+        return _upload_failure(render, message=str(exc), status=502)
+    except SQLAlchemyError:
+        return _upload_failure(render, message="Could not save the scan", status=500)
+
+    caller = _return_to()
+    back_values = {"mode": "image"}
+    if caller:
+        back_values["return_to"] = caller
 
     return render_template(
-        "v2/camera.html",
-        mode=mode,
-        order=order,
-        form_action=form_action,
-        file_field=file_field,
-        accept=accept,
-        back_url=back_url,
+        "v2/image_result.html",
+        back_url=url_for("v2.camera", **back_values),
+        scan=scan_record,
+        lines=(scan_record.ocr_text or "").splitlines(),
     )
 
 
 @v2_bp.route("/orders/scan", methods=["POST"])
 def upload_order():
-    file = request.files.get("document")
-    if file is None or file.filename == "":
-        abort(400)
+    order_context = _order_from_request()
+
+    def render(message, status_code):
+        return _camera_failure("order", order_context, message, status_code)
+
+    file, message, status_code = _take_upload("document", kind="order")
+    if message:
+        return render(message, status_code)
 
     try:
         order = create_order_from_upload(file)
     except UploadError as exc:
-        abort(400, description=str(exc))
+        return _upload_failure(render, message=str(exc), status=400)
     except HttpResponseError:
-        abort(502)
+        current_app.logger.warning("Document Intelligence failed while scanning an order", exc_info=True)
+        return render(UPLOAD_ORDER_FAILED, 502)
     except StorageUploadError as exc:
-        return _upload_failed(str(exc), 502)
+        return _upload_failure(render, message=str(exc), status=502)
     except SQLAlchemyError:
-        return _upload_failed("Could not save the order", 500)
+        return _upload_failure(render, message="Could not save the order", status=500)
 
     return redirect(url_for("v2.order_scan", order_id=order.id))
 
@@ -409,20 +775,24 @@ def upload_label(order_id):
     if order is None:
         abort(404)
 
-    file = request.files.get("image")
-    if file is None or file.filename == "":
-        abort(400)
+    def render(message, status_code):
+        return _camera_failure("label", order, message, status_code)
+
+    file, message, status_code = _take_upload("image", kind="image")
+    if message:
+        return render(message, status_code)
 
     try:
         label = create_label_from_upload(order, file)
     except UploadError as exc:
-        abort(400, description=str(exc))
+        return _upload_failure(render, message=str(exc), status=400)
     except HttpResponseError:
-        abort(502)
+        current_app.logger.warning("Document Intelligence failed while scanning a label", exc_info=True)
+        return render(UPLOAD_LABEL_FAILED, 502)
     except StorageUploadError as exc:
-        return _upload_failed(str(exc), 502)
+        return _upload_failure(render, message=str(exc), status=502)
     except SQLAlchemyError:
-        return _upload_failed("Could not save the label", 500)
+        return _upload_failure(render, message="Could not save the label", status=500)
 
     return redirect(url_for("v2.label_result", order_id=order_id, label_id=label.id))
 
@@ -467,28 +837,54 @@ def accept_label(order_id, label_id):
 
 @v2_bp.route("/products/forecast", methods=["GET"])
 def forecast_index():
-    """No product picked yet — jump to whichever product last got a forecast,
-    same "show an example rather than nothing" default v1's forecast
-    dashboard uses.
+    """Forecast tab landing: pick a product, instead of jumping to the newest one.
+
+    Products with a stored forecast or any order history are listed. An empty
+    catalogue, or a catalogue with nothing to forecast from, stays on this
+    page with an empty state.
     """
-    picked = request.args.get("product_id", type=uuid.UUID)
-    if picked is not None:
-        return redirect(url_for("v2.forecast", product_id=picked))
-
-    latest = ProductForecast.query.order_by(ProductForecast.predicted_at.desc()).first()
-    if latest is not None:
-        return redirect(url_for("v2.forecast", product_id=latest.product_id))
-
-    any_product = Product.query.order_by(Product.canonical_name.asc()).first()
-    if any_product is not None:
-        return redirect(url_for("v2.forecast", product_id=any_product.id))
-
+    products = Product.query.order_by(Product.canonical_name.asc()).limit(500).all()
     return render_template(
-        "v2/forecast.html", active_tab="forecast", today=_today_label(), product=None, products=[]
+        "v2/forecast.html",
+        active_tab="forecast",
+        today=_today_label(),
+        product=None,
+        products=products,
+        forecast_rows=_forecast_picker_rows(products),
     )
 
 
-def _order_history_chart(history, forecast_value, forecast_low, forecast_high, width=560, height=190, pad_x=28, pad_y=24):
+def _forecast_picker_rows(products):
+    """Products the forecast tab can open: a stored forecast or any history.
+
+    The stored ``method`` is passed through unchanged. Templates map it to a
+    friendly label when they render.
+    """
+    if not products:
+        return []
+    product_ids = [product.id for product in products]
+    histories = product_histories(product_ids)
+    latest_forecasts = _latest_forecasts(product_ids)
+    rows = []
+    for product in products:
+        history = histories.get(product.id, [])
+        latest = latest_forecasts.get(product.id)
+        baseline = baseline_from_history(history)
+        if latest is None and baseline is None:
+            continue
+        rows.append(
+            {
+                "product": product,
+                "method": latest.method if latest is not None else "baseline",
+                "suggested": float(latest.predicted_quantity) if latest is not None else baseline,
+            }
+        )
+    return rows
+
+
+def _order_history_chart(
+    history, forecast_value, forecast_low, forecast_high, width=560, height=190, pad_x=28, pad_y=24
+):
     """Actual order quantities over time for one product, plus one appended
     forecast point with an optional ± error bar. Distinct from
     products._line_chart (v1), which charts *forecast* history over time —
@@ -549,6 +945,7 @@ def _forecast_context(product) -> dict:
     baseline = baseline_from_history(history)
     range_ = range_from_history(history)
     forecast_value = float(latest_forecast.predicted_quantity) if latest_forecast else baseline
+    baseline_count = min(len(history), DEFAULT_WINDOW)
 
     chart = _order_history_chart(
         history,
@@ -566,6 +963,7 @@ def _forecast_context(product) -> dict:
         "chart": chart,
         "recent_orders": list(reversed(history[-8:])),
         "window": DEFAULT_WINDOW,
+        "baseline_count": baseline_count,
     }
 
 
@@ -687,9 +1085,7 @@ def dashboard():
     exceptions_queue = [{"label": label, "age": _age(label, now)} for label in open_exceptions[:8]]
 
     labels_today = (
-        ProductLabel.query.filter(ProductLabel.created_at >= today_start)
-        .order_by(ProductLabel.created_at.desc())
-        .all()
+        ProductLabel.query.filter(ProductLabel.created_at >= today_start).order_by(ProductLabel.created_at.desc()).all()
     )
     scores_today = [label.match_score for label in labels_today if label.match_score is not None]
     median_score = round(statistics.median(scores_today)) if scores_today else None
@@ -703,9 +1099,6 @@ def dashboard():
     return render_template(
         "v2/dashboard.html",
         **_desktop_context("overview"),
-        today_full=now.strftime("%A %d %B %Y · %H:%M"),
-        user_initials="BD",
-        user_name="Backdock",
         orders_today_count=len(orders_today),
         orders_today_open=orders_today_open,
         orders_today_reconciled=orders_today_reconciled,
@@ -734,32 +1127,41 @@ DESKTOP_ORDERS_PER_PAGE = 12
 
 @v2_bp.route("/desktop/orders", methods=["GET"])
 def orders_desktop():
-    all_orders = SupplierOrder.query.order_by(SupplierOrder.created_at.desc()).limit(300).all()
+    orders_total = SupplierOrder.query.count()
+    all_orders = SupplierOrder.query.order_by(SupplierOrder.created_at.desc()).limit(DESKTOP_ORDERS_CAP).all()
 
-    rows = []
-    counts = {"all": 0, "attention": 0, "awaiting": 0, "reconciled": 0}
+    built = []
     for order in all_orders:
         summary = reconciliation_summary(order)
         status = order_status(order, summary)
-        counts["all"] += 1
-        for key, predicate in DESKTOP_ORDER_FILTERS.items():
-            if predicate(status):
-                counts[key] += 1
-        rows.append({"order": order, "reconciliation": summary, "status": status})
+        built.append(
+            {
+                "order": order,
+                "reconciliation": summary,
+                "status": status,
+                "progress": line_progress(order),
+            }
+        )
 
     query = request.args.get("q", "").strip().lower()
     if query:
-        rows = [
+        built = [
             row
-            for row in rows
-            if query in (row["order"].supplier_name or "").lower()
-            or query in (row["order"].order_number or "").lower()
+            for row in built
+            if query in (row["order"].supplier_name or "").lower() or query in (row["order"].order_number or "").lower()
         ]
+
+    # Badges describe the rows still on screen after search, not the unfiltered cap.
+    counts = {"all": 0, "attention": 0, "awaiting": 0, "reconciled": 0}
+    for row in built:
+        counts["all"] += 1
+        for key, predicate in DESKTOP_ORDER_FILTERS.items():
+            if predicate(row["status"]):
+                counts[key] += 1
 
     active_filter = request.args.get("filter", "all")
     predicate = DESKTOP_ORDER_FILTERS.get(active_filter)
-    if predicate:
-        rows = [row for row in rows if predicate(row["status"])]
+    rows = [row for row in built if predicate(row["status"])] if predicate else built
 
     page = max(request.args.get("page", default=1, type=int), 1)
     total = len(rows)
@@ -780,6 +1182,8 @@ def orders_desktop():
         range_end=start + len(page_rows),
         has_prev=page > 1,
         has_next=start + DESKTOP_ORDERS_PER_PAGE < total,
+        orders_truncated=orders_total > DESKTOP_ORDERS_CAP,
+        orders_cap=DESKTOP_ORDERS_CAP,
     )
 
 
@@ -790,40 +1194,53 @@ def order_detail_desktop(order_id):
         abort(404)
 
     summary = reconciliation_summary(order)
-    missing_count = len(summary["missing_items"])
-    expired_count = sum(1 for label in order.labels if label.match_status == "expired")
-    no_order_count = sum(1 for label in order.labels if label.match_status == "no_order")
-    unmatched_count = sum(1 for label in order.labels if label.match_status == "unmatched")
+    progress = line_progress(order)
 
     return render_template(
         "v2/desktop_order_detail.html",
         **_desktop_context("orders"),
         order=order,
         status=order_status(order, summary),
-        summary=summary,
-        missing_count=missing_count,
-        expired_count=expired_count,
-        no_order_count=no_order_count,
-        unmatched_count=unmatched_count,
+        progress=progress,
+        match_threshold=MATCH_THRESHOLD,
         labels=sorted(order.labels, key=lambda label: label.created_at, reverse=True),
     )
+
+
+def _render_desktop_upload(*, error=None, status_code=200):
+    rendered = render_template(
+        "v2/desktop_order_scan_upload.html",
+        error=error,
+        **_desktop_context("orders"),
+    )
+    if status_code != 200:
+        return rendered, status_code
+    return rendered
 
 
 @v2_bp.route("/desktop/orders/scan", methods=["GET", "POST"])
 def order_scan_desktop():
     if request.method == "GET":
-        return render_template("v2/desktop_order_scan_upload.html", **_desktop_context("orders"))
+        return _render_desktop_upload()
 
-    file = request.files.get("document")
-    if file is None or file.filename == "":
-        abort(400)
+    def render(message, status_code):
+        return _render_desktop_upload(error=message, status_code=status_code)
+
+    file, message, status_code = _take_upload("document", kind="order")
+    if message:
+        return render(message, status_code)
 
     try:
         order = create_order_from_upload(file)
     except UploadError as exc:
-        abort(400, description=str(exc))
+        return _upload_failure(render, message=str(exc), status=400)
     except HttpResponseError:
-        abort(502)
+        current_app.logger.warning("Document Intelligence failed while scanning a desktop order", exc_info=True)
+        return render(UPLOAD_ORDER_FAILED, 502)
+    except StorageUploadError as exc:
+        return _upload_failure(render, message=str(exc), status=502)
+    except SQLAlchemyError:
+        return _upload_failure(render, message="Could not save the order", status=500)
 
     return redirect(url_for("v2.order_review_desktop", order_id=order.id))
 
@@ -874,7 +1291,9 @@ def _document_page_boxes(order):
         box = box_pct(field)
         if box:
             confidence = field.get("confidence")
-            boxes.append({**box, "label": label, "confidence": confidence, "tone": _field_confidence_dot_class(confidence)})
+            boxes.append(
+                {**box, "label": label, "confidence": confidence, "tone": _field_confidence_dot_class(confidence)}
+            )
 
     for i, item in enumerate(fields.get("Items", {}).get("valueArray") or []):
         description = ((item.get("valueObject") or {}).get("Description")) or {}
@@ -882,7 +1301,12 @@ def _document_page_boxes(order):
         if box:
             confidence = description.get("confidence")
             boxes.append(
-                {**box, "label": f"Line {i + 1}", "confidence": confidence, "tone": _field_confidence_dot_class(confidence)}
+                {
+                    **box,
+                    "label": f"Line {i + 1}",
+                    "confidence": confidence,
+                    "tone": _field_confidence_dot_class(confidence),
+                }
             )
 
     return boxes
@@ -963,15 +1387,17 @@ def forecast_desktop(product_id):
     )
 
 
-@v2_bp.route("/desktop/scans", methods=["GET"])
-def scans_desktop():
-    scans = Scan.query.order_by(Scan.created_at.desc()).limit(40).all()
-    orders_with_docs = SupplierOrder.query.order_by(SupplierOrder.created_at.desc()).limit(40).all()
-    labels = (
-        ProductLabel.query.join(SupplierOrder).order_by(ProductLabel.created_at.desc()).limit(40).all()
-    )
+def _recent_uploads(limit: int = UPLOADS_LIMIT) -> list[dict]:
+    """Newest image scans, order documents, and label photos, merged.
 
-    uploads = sorted(
+    Shared by the desktop scans table and the phone Scans tab so the two
+    lists can't drift into different queries.
+    """
+    scans = Scan.query.order_by(Scan.created_at.desc()).limit(limit).all()
+    orders_with_docs = SupplierOrder.query.order_by(SupplierOrder.created_at.desc()).limit(limit).all()
+    labels = ProductLabel.query.join(SupplierOrder).order_by(ProductLabel.created_at.desc()).limit(limit).all()
+
+    return sorted(
         chain(
             (
                 {
@@ -1009,9 +1435,22 @@ def scans_desktop():
         ),
         key=lambda item: item["created_at"],
         reverse=True,
-    )[:40]
+    )[:limit]
 
-    return render_template("v2/desktop_scans.html", **_desktop_context("scans"), uploads=uploads)
+
+@v2_bp.route("/scans", methods=["GET"])
+def scans():
+    return render_template(
+        "v2/scans.html",
+        active_tab="scans",
+        today=_today_label(),
+        uploads=_recent_uploads(),
+    )
+
+
+@v2_bp.route("/desktop/scans", methods=["GET"])
+def scans_desktop():
+    return render_template("v2/desktop_scans.html", **_desktop_context("scans"), uploads=_recent_uploads())
 
 
 @v2_bp.route("/style-tile", methods=["GET"])

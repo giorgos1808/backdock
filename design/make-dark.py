@@ -31,6 +31,13 @@ TOKENS = {
     "#a3a7ac": "#77736d",
     "#b4b8bd": "#6b6862",
     "#c9ccd1": "#565350",
+    # WCAG retune used by app/static/css/v2.css. Body text clears 4.5:1 on
+    # paper / dark surface; disabled clears 3:1. Kept after the original
+    # pairs so existing light artboards still convert.
+    "#5c6268": "#9c978f",   # muted
+    "#62686e": "#948f87",   # tab inactive
+    "#666c72": "#908b83",   # faint
+    "#7e858c": "#74716c",   # disabled
     "#d7d3cb": "#3d3a36",
     # accent
     "#2f5d7c": "#7fb0d1",
@@ -60,6 +67,9 @@ TOKENS = {
 }
 
 RGBA = {
+    # Icon-button fill. A 6% black wash disappears on the dark ground, so the
+    # dark theme keeps a light wash instead of dropping the fill.
+    "rgba(27, 29, 31, 0.06)": "rgba(240, 237, 231, 0.12)",
     "rgba(27, 29, 31, 0.28)": "rgba(0, 0, 0, 0.55)",
     "rgba(27, 29, 31, 0.12)": "rgba(0, 0, 0, 0.5)",
     "rgba(47, 122, 82, 0.08)": "rgba(87, 177, 131, 0.16)",

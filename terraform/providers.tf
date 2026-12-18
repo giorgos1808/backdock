@@ -27,7 +27,7 @@ terraform {
     # — see the grafana_service_account_token resource in main.tf.
     grafana = {
       source  = "grafana/grafana"
-      version = "~> 3.0"
+      version = "~> 5.2"
     }
   }
 

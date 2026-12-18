@@ -9,10 +9,13 @@
   <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/v2.css') }}">
   <style>
-    body { margin: 0; background: #101113; }
+    /* The viewfinder is a fixed dark surface. Pin its colours so an OS or
+       app dark theme cannot swap --bd-paper to near-black on #101113. */
+    html { color-scheme: dark; background: #101113; }
+    body { margin: 0; background: #101113; color-scheme: dark; }
     .cam-page { max-width: 480px; margin: 0 auto; min-height: 100vh; background: #101113; color: #f4f2ee; display: flex; flex-direction: column; font-family: var(--bd-font-body); }
     .cam-topbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 22px 18px 12px; }
-    .cam-back { width: 40px; height: 40px; border-radius: 20px; background: rgba(244, 242, 238, 0.12); border: none; display: flex; align-items: center; justify-content: center; color: #f4f2ee; }
+    .cam-back { width: 40px; height: 40px; border-radius: 20px; background: rgba(244, 242, 238, 0.12); border: none; display: flex; align-items: center; justify-content: center; color: #f4f2ee; text-decoration: none; }
     .cam-title { display: flex; flex-direction: column; align-items: center; gap: 1px; font-size: 13px; text-align: center; }
     .cam-title small { font-size: 11px; color: #9ba0a6; }
     .cam-viewfinder { flex-grow: 1; margin: 8px 12px 0; border-radius: 18px; background: #1d2023; display: flex; align-items: center; justify-content: center; text-align: center; padding: 24px; }
@@ -22,18 +25,30 @@
     .cam-modes { display: flex; gap: 4px; background: rgba(244, 242, 238, 0.1); border-radius: 999px; padding: 4px; }
     .cam-mode { flex-grow: 1; height: 40px; border-radius: 999px; display: flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 500; color: #9ba0a6; text-decoration: none; }
     .cam-mode.is-active { background: #f4f2ee; color: #1b1d1f; font-weight: 600; font-family: var(--bd-font-display); }
-    .cam-shutter-row { display: flex; align-items: center; justify-content: center; }
+    .cam-mode.is-disabled { opacity: 0.4; cursor: not-allowed; }
+    .cam-mode-hint { margin: -8px 0 0; text-align: center; font-size: 12px; color: #9ba0a6; }
+    .cam-shutter-row { position: relative; display: flex; align-items: center; justify-content: center; }
     .cam-shutter { width: 76px; height: 76px; border-radius: 38px; border: 3px solid rgba(244, 242, 238, 0.85); display: flex; align-items: center; justify-content: center; background: none; cursor: pointer; }
     .cam-shutter__dot { width: 60px; height: 60px; border-radius: 30px; background: #f4f2ee; }
-    .cam-file-input { display: none; }
+    .cam-page .bd-btn--primary { background: #2f5d7c; color: #ffffff; }
+    .cam-page .bd-btn--primary:hover { background: #1f4358; color: #ffffff; }
     .cam-submit { margin-top: 12px; }
+    .cam-alert { margin: 0 12px; padding: 12px 14px; border-radius: 12px; background: rgba(232, 117, 110, 0.18); color: #f4f2ee; font-size: 14px; line-height: 1.4; }
+    .cam-status { margin: 0; text-align: center; font-size: 13px; color: #f4f2ee; }
+    .cam-back:focus-visible,
+    .cam-mode:focus-visible,
+    .cam-submit:focus-visible,
+    #cam-file:focus-visible + .cam-shutter {
+      outline: 2px solid #f4f2ee;
+      outline-offset: 3px;
+    }
   </style>
 </head>
 <body>
 <div class="cam-page">
   <div class="cam-topbar">
     <a class="cam-back" href="{{ back_url }}" aria-label="Close">
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--bd-paper)" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12"></path><path d="M18 6L6 18"></path></svg>
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#f4f2ee" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12"></path><path d="M18 6L6 18"></path></svg>
     </a>
     <div class="cam-title">
       {% if order %}
@@ -47,6 +62,9 @@
   </div>
 
   <form id="cam-form" method="post" action="{{ form_action }}" enctype="multipart/form-data">
+    {% if error %}
+    <p class="cam-alert" role="alert">{{ error }}</p>
+    {% endif %}
     <div class="cam-viewfinder">
       <img id="cam-preview" class="cam-preview" hidden alt="Selected photo preview">
       <p id="cam-placeholder">
@@ -58,27 +76,36 @@
 
     <div class="cam-controls">
       <div class="cam-modes">
-        <a class="cam-mode {{ 'is-active' if mode == 'order' }}" href="{{ url_for('v2.camera', mode='order') }}">Order</a>
-        <a class="cam-mode {{ 'is-active' if mode == 'label' }}" href="{{ url_for('v2.camera', mode='label', order_id=order.id if order else none) }}">Label</a>
-        <a class="cam-mode {{ 'is-active' if mode == 'image' }}" href="{{ url_for('v2.camera', mode='image') }}">Image</a>
+        <a class="cam-mode {{ 'is-active' if mode == 'order' }}" href="{{ order_mode_url }}">Order</a>
+        {% if label_mode_url %}
+        <a class="cam-mode {{ 'is-active' if mode == 'label' }}" href="{{ label_mode_url }}">Label</a>
+        {% else %}
+        <span class="cam-mode is-disabled" aria-disabled="true">Label</span>
+        {% endif %}
+        <a class="cam-mode {{ 'is-active' if mode == 'image' }}" href="{{ image_mode_url }}">Image</a>
       </div>
+      {% if not label_mode_url %}
+      <p class="cam-mode-hint">Pick an order first to scan a label.</p>
+      {% endif %}
 
       <div class="cam-shutter-row">
+        <input
+          id="cam-file"
+          class="bd-visually-hidden"
+          type="file"
+          name="{{ file_field }}"
+          accept="{{ accept }}"
+          {% if capture %}capture="environment"{% endif %}
+          required
+          aria-label="{% if mode == 'order' %}Choose file{% else %}Take photo{% endif %}"
+        >
         <label class="cam-shutter" for="cam-file">
           <span class="cam-shutter__dot"></span>
         </label>
       </div>
-      <input
-        id="cam-file"
-        class="cam-file-input"
-        type="file"
-        name="{{ file_field }}"
-        accept="{{ accept }}"
-        capture="environment"
-        required
-      >
 
-      <button type="submit" id="cam-submit" class="bd-btn bd-btn--primary cam-submit" style="display: none;">Use this photo</button>
+      <p id="cam-status" class="cam-status" role="status" hidden></p>
+      <button type="submit" id="cam-submit" class="bd-btn bd-btn--primary cam-submit" style="display: none;">{% if mode == "order" %}Use this file{% else %}Use this photo{% endif %}</button>
     </div>
   </form>
 </div>
@@ -98,6 +125,23 @@
     }
     submitBtn.style.display = "flex";
     submitBtn.scrollIntoView({ behavior: "smooth", block: "end" });
+  });
+
+  var form = document.getElementById("cam-form");
+  var uploadStatus = document.getElementById("cam-status");
+  var extracting = false;
+  form.addEventListener("submit", function (event) {
+    if (extracting) {
+      event.preventDefault();
+      return;
+    }
+    extracting = true;
+    form.setAttribute("aria-busy", "true");
+    submitBtn.setAttribute("aria-busy", "true");
+    submitBtn.disabled = true;
+    submitBtn.textContent = "Extracting the document…";
+    uploadStatus.hidden = false;
+    uploadStatus.textContent = "Extracting the document…";
   });
 </script>
 </body>

@@ -1,16 +1,17 @@
 azure-ai-ml>=1.19,<2.0
-azure-identity>=1.17,<2.0
+azure-identity>=1.27.1,<2.0
 azure-keyvault-secrets>=4.8,<5.0
-# >=3.18: 2.22 is what pip-audit resolves and it is inside every advisory
-# currently filed against mlflow, up to CVE-2026-53995 (fixed in 3.18.0).
-mlflow>=3.18,<4.0
-pandas>=2.2,<3.0
-scikit-learn>=1.5,<2.0
-lightgbm>=4.5,<5.0
-psycopg[binary]>=3.1,<4.0
+# >=3.18.1: 3.18.0 clears the advisories pip-audit reports against older
+# mlflow, through CVE-2026-53995. 3.18.1 is the current dependency-bump floor
+# and stays on that patched side.
+mlflow>=3.18.1,<4.0
+pandas>=3.1.2,<4.0
+scikit-learn>=1.10.0,<2.0
+lightgbm>=4.7.0,<5.0
+psycopg[binary]>=3.3.10,<4.0
 sqlalchemy>=2.0,<3.0
-# >=23.0.1: PYSEC-2026-113 / CVE-2026-25087 (Arrow IPC pre-buffering) is fixed
-# in 23.0.1. Also stays clear of pyarrow 17-18, which bundle an unmangled
-# msvcp140.dll that crashes LightGBM on Windows when imported first.
-# <24: one major, and inside mlflow 3.18's pyarrow<27 cap.
-pyarrow>=23.0.1,<24.0
+# >=26.0.1: CVE-2026-25087 / PYSEC-2026-113 (Arrow IPC pre-buffering) is fixed
+# in 23.0.1, and 26.0.1 is the current floor. Also stays clear of pyarrow
+# 17-18, which bundle an unmangled msvcp140.dll that crashes LightGBM on
+# Windows when imported first. <27: inside mlflow 3.18's pyarrow cap.
+pyarrow>=26.0.1,<27.0

@@ -7,7 +7,7 @@
   <div class="bd-flex bd-gap-8" style="align-items: center; font-size: 12px; color: var(--bd-muted);">
     <a href="{{ url_for('v2.orders_desktop') }}" style="color: var(--bd-muted);">Orders</a>
     <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="var(--bd-disabled)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6"></path></svg>
-    <span>{{ order.blob_name }}</span>
+    <span>{{ document_title(order) }}</span>
   </div>
   <div class="bd-flex bd-gap-8" style="align-items: center;">
     <span class="bd-display" style="font-size: 19px;">Review extraction</span>
@@ -19,22 +19,22 @@
 {% endblock %}
 
 {% block content %}
-<div class="bd-flex bd-gap-12" style="flex-grow: 1; overflow: hidden; margin: -24px -28px; padding: 0;">
+<div class="bd-review-layout">
 
-  <div style="flex-grow: 1; background: var(--bd-sunk); display: flex; align-items: flex-start; justify-content: center; overflow: auto; padding: 22px;">
+  <div class="bd-review-layout__doc">
     {% if is_image %}
     <div style="position: relative; max-width: 100%;">
-      <img src="{{ url_for('orders.get_order_document', order_id=order.id) }}" alt="{{ order.blob_name }}" style="max-width: 100%; display: block; box-shadow: 0 8px 28px rgba(27, 29, 31, 0.12);">
+      <img src="{{ url_for('orders.get_order_document', order_id=order.id) }}" alt="{{ document_title(order) }}" style="max-width: 100%; display: block; box-shadow: 0 8px 28px rgba(27, 29, 31, 0.12);">
       {% for box in boxes %}
       <div style="position: absolute; left: {{ box.left }}%; top: {{ box.top }}%; width: {{ box.width }}%; height: {{ box.height }}%; border: 2px solid {{ 'var(--bd-attention)' if box.tone == 'attention' else 'var(--bd-matched)' }}; border-radius: 3px; background: {{ 'rgba(168, 98, 15, 0.14)' if box.tone == 'attention' else 'rgba(47, 122, 82, 0.08)' }};" title="{{ box.label }} {{ '%.2f' | format(box.confidence) if box.confidence is not none else '' }}"></div>
       {% endfor %}
     </div>
     {% else %}
-    <iframe src="{{ url_for('orders.get_order_document', order_id=order.id) }}" style="width: 100%; height: 100%; border: none; background: var(--bd-surface);"></iframe>
+    <iframe src="{{ url_for('orders.get_order_document', order_id=order.id) }}" title="Order document"></iframe>
     {% endif %}
   </div>
 
-  <div style="width: 424px; flex: none; background: var(--bd-surface); display: flex; flex-direction: column; overflow: hidden; border-left: 1px solid var(--bd-line);">
+  <div class="bd-review-layout__fields">
 
     <div style="padding: 18px 20px 10px;">
       <span class="bd-eyebrow">Header fields</span>
@@ -75,7 +75,7 @@
           <span style="font-size: 13px; {{ 'border-bottom: 2px dotted var(--bd-attention); align-self: flex-start;' if low }} display: inline-block;">{{ row.item.product_name }}</span>
           {% if low %}<span class="bd-row__meta" style="color: var(--bd-attention);">name {{ "%.2f" | format(row.name_confidence) }}</span>{% endif %}
         </div>
-        <span style="font-size: 13px; color: var(--bd-ink-2);">{{ row.item.quantity | int if row.item.quantity is not none else "&mdash;" }}</span>
+        <span style="font-size: 13px; color: var(--bd-ink-2);">{{ row.item.quantity | int if row.item.quantity is not none else "—" }}</span>
       </div>
       {% endfor %}
     </div>

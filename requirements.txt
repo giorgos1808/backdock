@@ -4,18 +4,21 @@ azure-ai-documentintelligence>=1.0.0,<2.0
 azure-storage-blob>=12.19,<13.0
 azure-core>=1.30,<2.0
 azure-identity>=1.17,<2.0
-python-dotenv>=1.0,<2.0
+python-dotenv>=1.2.4,<2.0
 Flask-SQLAlchemy>=3.1,<4.0
 Flask-Migrate>=4.0,<5.0
 psycopg[binary]>=3.1,<4.0
 rapidfuzz>=3.0,<4.0
 gunicorn>=22.0,<23.0
-opentelemetry-api>=1.45.2,<1.46
-opentelemetry-sdk>=1.45.2,<1.46
-opentelemetry-exporter-otlp-proto-http>=1.45.2,<1.46
-opentelemetry-instrumentation-flask>=0.66b2,<0.67
-opentelemetry-instrumentation-psycopg>=0.66b2,<0.67
-opentelemetry-instrumentation-requests>=0.66b2,<0.67
-opentelemetry-instrumentation-urllib3>=0.66b2,<0.67
-opentelemetry-instrumentation-logging>=0.66b2,<0.67
+# 1.46 is the logs API app/telemetry.py uses (LoggerProvider, and
+# LoggingInstrumentor attaching the handler itself). 1.46.1 is past the
+# 1.45.2 floor that cleared the previous OpenTelemetry advisories.
+opentelemetry-api>=1.46.1,<2.0
+opentelemetry-sdk>=1.46.1,<2.0
+opentelemetry-exporter-otlp-proto-http>=1.46.1,<2.0
+opentelemetry-instrumentation-flask>=0.67b1,<0.68
+opentelemetry-instrumentation-psycopg>=0.67b1,<0.68
+opentelemetry-instrumentation-requests>=0.67b1,<0.68
+opentelemetry-instrumentation-urllib3>=0.67b1,<0.68
+opentelemetry-instrumentation-logging>=0.67b1,<0.68
 azure-core-tracing-opentelemetry>=1.0.0b1,<2.0

@@ -24,13 +24,18 @@ app/
     forecasting.py          # per-product order history + rolling-average baseline quantity forecast
     model_registry.py       # fetches/loads the registered Azure ML forecaster, if one exists
   routes/
-    pages.py                # HTML page(s)
-    scans.py                # /scan, /scans, /scans/<id>, /scans/<id>/review  (general image scan + review)
+    pages.py                # GET / and GET /gallery
+    scans.py                # /scan, /scans, /scans/<id>, /scans/<id>/view, /scans/<id>/review, /scans/labels
     orders.py               # /orders/scan, /orders, /orders/<id>   (supplier order)
     labels.py               # /orders/<id>/labels/...               (product label + correction)
-    products.py             # /products, /products/<id>, /products/<id>/forecast
-  templates/
-  static/css/style.css
+    products.py             # /products, /products/<id>, /products/<id>/forecast,
+                            # /products/forecasts, /products/forecasts/table,
+                            # /products/forecasts/dashboard
+    v2.py                   # mobile /v2, desktop /v2/dashboard and /v2/desktop/*
+  templates/                # v1 pages — see Interfaces
+  templates/v2/             # v2 mobile and desktop — see Interfaces
+  static/css/style.css      # v1
+  static/css/v2.css         # v2
 migrations/                 # Alembic, generated via Flask-Migrate
 ml/                         # Azure ML training pipeline — see ml-pipeline.md
 terraform/                  # Azure infrastructure — see deployment.md
@@ -46,19 +51,114 @@ Dockerfile                  # two targets: `web` (default) and `forecaster`
 ## The three scanning flows
 
 1. **General image scan** — Azure AI Vision Image Analysis (captions, tags,
-   OCR, objects). `POST /scan`.
+   OCR, objects). `POST /scan`. The v2 camera's Image mode posts that same
+   endpoint and lands on the v1 result page.
 2. **Supplier order** — Document Intelligence's `prebuilt-invoice` model
    extracts structured line items (product, quantity, price) from an order
-   document. `POST /orders/scan`.
+   document. v1: `POST /orders/scan`. v2: `POST /v2/orders/scan` (mobile) and
+   `POST /v2/desktop/orders/scan`.
 3. **Product label** — Document Intelligence's `prebuilt-layout` model
    (generic OCR/key-value, since label layouts vary too much per supplier for
    a fixed template) plus heuristics to pull out product name / expiration
-   date / lot number. `POST /orders/<order_id>/labels/scan`.
+   date / lot number. v1: `POST /orders/<order_id>/labels/scan`. v2:
+   `POST /v2/orders/<order_id>/labels/scan`.
+
+Both interfaces call `create_order_from_upload` and `create_label_from_upload`.
+Stored forecasts are still created by `POST /products/<id>/forecast` (or
+`python -m scripts.run_forecasts`). The v2 forecast pages read the latest
+stored row, and fall back to the rolling-average baseline when none exists.
 
 Scanned labels are automatically fuzzy-matched against their order's line
 items (`app/services/reconciliation.py`), flagging missing items and expired
 products — that reconciliation is the actual point of scanning both document
 types, not just storing two kinds of JSON.
+
+## Interfaces
+
+v1 is the original HTML pages plus the JSON API in [usage.md](usage.md). v2
+(`app/routes/v2.py`, blueprint prefix `/v2`) is a second UI on the same
+models and services: a phone dock and a desktop desk. Route and template
+detail is in [usage.md](usage.md#v2-mobile-v2).
+
+### v1
+
+| Route | Template |
+| --- | --- |
+| `GET /` | `index.html` |
+| `GET /gallery` | `gallery.html` |
+| `POST /scan` | `result.html`, or JSON |
+| `GET /scans/<id>/view` | `scan_detail.html` |
+| `POST /scans/<id>/review` | `review_result.html`, or JSON |
+| `GET /scans/labels` | `image_labels.html` |
+| `GET /orders/scan`, `POST /orders/scan` | `order_upload.html`, `order_result.html` |
+| `GET /orders` | `orders_list.html` |
+| `GET /orders/<id>` | `order_detail.html` |
+| `GET /orders/<id>/labels/scan`, `POST` | `label_upload.html`, `label_result.html` |
+| `GET /products/forecasts` | `forecasts_landing.html` |
+| `GET /products/forecasts/table` | `forecasts.html` |
+| `GET /products/forecasts/dashboard` | `forecasts_dashboard.html` |
+
+`base.html` is the v1 shell. Stylesheet: `app/static/css/style.css`.
+
+### v2 mobile — `/v2`
+
+Shells: `base_mobile.html` (tab bar: Dock, Orders, Forecast, and Scans, which
+links to v1 `GET /gallery`) and `base_flow.html` (back button, no tab bar).
+`camera.html` and `style_tile.html` are standalone. Stylesheet:
+`app/static/css/v2.css`. The tab shell and the desktop shell include
+`_theme_head.html`, `_theme_toggle.html` and `_theme_script.html`. Flow
+pages include `_theme_head.html` only.
+
+| Route | Template | What it does |
+| --- | --- | --- |
+| `GET /v2` | `dock.html` | Home. The in-progress card is the newest of the last 30 orders that already has a label and still has a missing line or a label outside `matched` / `rejected` / `accepted_expired`. Up to five labels whose `match_status` is not `matched` sit under "Needs a decision", each linking to the exception page. |
+| `GET /v2/orders` | `orders.html` | Last 60 orders. `?filter=attention` keeps warning and danger tones (`Needs attention`, `Expired label`); `?filter=reconciled` keeps `Reconciled`. |
+| `GET /v2/orders/<id>` | `receiving.html` | One order: matched labels, problem labels (`unmatched`, `expired`), and `no_order` labels, plus the reconciliation summary. |
+| `GET /v2/orders/<id>/labels/<label_id>/exception` | `exception.html` | One flagged label. For `expired` and `accepted_expired`, a supplier with more than one such label in 90 days gets a repeat-delivery note. The form offers Reject for `unmatched`, `expired` and `no_order`; Accept anyway only for `expired`; Reassign only for `unmatched` when the order has lines. |
+| `POST .../resolve` | — | `action` is `reject` (sets `rejected`), `accept_anyway` (409 unless the label is `expired`; then `accepted_expired`), or `reassign` (`order_item_id` must be a line on this order; sets `matched`). JSON when the client asks for it; otherwise redirects to receiving. |
+| `GET /v2/scan` | `camera.html` | `mode=order` (default), `label`, or `image`. Label mode requires `order_id` and returns 404 without a real order. |
+| `POST /v2/orders/scan` | — | Multipart field `document`. Redirects to the order-scan review. |
+| `GET /v2/orders/<id>/scan` | `order_scan.html` | Extracted header and lines. A line whose Description confidence is under 0.80 is flagged. |
+| `POST /v2/orders/<id>/labels/scan` | — | Multipart field `image`. Redirects to the label result. |
+| `GET /v2/orders/<id>/labels/<label_id>` | `label_result.html` | Extracted name, expiry, lot, match, and remaining shelf life. |
+| `POST .../accept` | — | Stores `received_quantity` from the form when it parses as a float, then returns to the label camera for this order. Does not change `match_status`. |
+| `GET /v2/products/forecast` | `forecast.html` | Redirects to `?product_id=`, else the product with the newest stored forecast, else the first product by name. Renders an empty forecast page when the catalogue is empty. |
+| `GET /v2/products/<id>/forecast` | `forecast.html` | Order-quantity history, the latest stored forecast or the on-the-fly baseline, and a ± range from that history. |
+| `GET /v2/style-tile` | `style_tile.html` | Design tokens. |
+
+Mobile capture flow: Dock (or the camera button) → `GET /v2/scan?mode=order`
+→ `POST /v2/orders/scan` → review at `GET /v2/orders/<id>/scan`. "Confirm N
+lines" is a link to receiving, not a second save. Receiving's scan button
+opens `GET /v2/scan?mode=label&order_id=<id>` →
+`POST /v2/orders/<id>/labels/scan` → label result. "Accept & scan next"
+posts the quantity and returns to the label camera. "Not this item —
+reassign" returns to receiving. Problem and no-order labels on receiving
+open the exception page.
+
+### v2 desktop — `/v2/dashboard` and `/v2/desktop/*`
+
+Shell: `base_desktop.html`. The sidebar is Overview, Orders, Exceptions,
+Products, Forecasts, Scans. Counts on Orders and Exceptions come from
+`_desktop_context` on every desktop route.
+
+| Route | Template | What it does |
+| --- | --- | --- |
+| `GET /v2/dashboard` | `dashboard.html` | UTC "today": orders open vs reconciled, a Lines received tile (matched line items of lines ordered), the open-exception queue (first 8; Review opens the mobile exception page) and a breakdown by status, label counts for 06:00–21:00 UTC with the busiest hour taken over the whole UTC day, median match score, five most recent labels, and up to 20 "What to reorder" rows. |
+| `GET /v2/desktop/orders` | `desktop_orders.html` | Up to 300 orders. `q` matches supplier name or order number. `filter` is `all`, `attention` (warning or danger), `awaiting` (label `Awaiting labels`), or `reconciled`. 12 rows per page. |
+| `GET /v2/desktop/orders/<id>` | `desktop_order_detail.html` | Order, reconciliation counts, labels newest first. Download uses v1 `GET /orders/<id>/document`. "Continue on phone" opens mobile receiving. |
+| `GET /v2/desktop/orders/scan` | `desktop_order_scan_upload.html` | Upload form, multipart field `document`. |
+| `POST /v2/desktop/orders/scan` | — | Creates the order and redirects to review. |
+| `GET /v2/desktop/orders/<id>/review` | `desktop_order_scan.html` | Extracted fields, low-confidence lines (threshold 0.80). Bounding boxes are drawn only when the blob is an image and the raw Document Intelligence polygons are present. "Confirm N lines" links to the desktop order detail. |
+| `GET /v2/desktop/exceptions` | `desktop_exceptions.html` | Up to 200 labels in `unmatched`, `expired`, or `no_order`. Each row links to the mobile exception page. |
+| `GET /v2/desktop/products` | `desktop_products.html` | Catalogue (up to 500). A Forecast link when the product has an order line with a quantity; otherwise "No order history". |
+| `GET /v2/desktop/forecasts` | `desktop_forecasts.html` | One row per product with at least two quantity history points. Suggested quantity is the latest stored forecast, or the baseline. |
+| `GET /v2/desktop/forecasts/<id>` | `desktop_forecast_detail.html` | Same forecast context as the mobile forecast page. |
+| `GET /v2/desktop/scans` | `desktop_scans.html` | Newest 40 image scans, order documents, and labels, merged and capped at 40. Image URLs are the v1 blob routes. |
+
+Desktop order flow: `/v2/desktop/orders/scan` → review → order detail, then
+mobile receiving to scan labels. Exceptions from the dashboard queue and
+from `/v2/desktop/exceptions` open the mobile exception page; resolving one
+redirects to mobile receiving.
 
 ## Design decisions
 

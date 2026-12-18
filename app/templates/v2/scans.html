@@ -1,0 +1,34 @@
+{% extends "v2/base_mobile.html" %}
+
+{% block title %}Scans — Backdock{% endblock %}
+
+{% block content %}
+<div class="bd-flex" style="align-items: center; justify-content: space-between; padding: 4px 20px 10px;">
+  <h1 class="bd-h1">Scans</h1>
+</div>
+
+<div class="bd-content" style="padding-top: 4px;">
+  {% if uploads %}
+  <div class="bd-list">
+    {% for item in uploads %}
+    <a class="bd-row" style="align-items: center; gap: 12px;" href="{{ item.url }}" target="_blank" rel="noopener">
+      <span style="width: 44px; height: 44px; border-radius: 8px; overflow: hidden; background: var(--bd-sunk); flex: none; display: flex; align-items: center; justify-content: center;">
+        {% if item.is_image %}
+        <img src="{{ item.url }}" alt="" style="width: 100%; height: 100%; object-fit: cover;">
+        {% else %}
+        <span class="bd-caption">PDF</span>
+        {% endif %}
+      </span>
+      <div class="bd-row__body">
+        <span class="bd-row__title">{{ item.title }}</span>
+        <span class="bd-row__meta">{{ item.subtitle }} &middot; {{ item.created_at.strftime("%d %b %H:%M") }}</span>
+      </div>
+      <span class="bd-chip bd-chip--neutral" style="text-transform: capitalize;">{{ item.kind }}</span>
+    </a>
+    {% endfor %}
+  </div>
+  {% else %}
+  <div class="bd-card bd-empty">Nothing scanned yet.</div>
+  {% endif %}
+</div>
+{% endblock %}

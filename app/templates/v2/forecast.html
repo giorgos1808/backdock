@@ -4,24 +4,47 @@
 
 {% block content %}
 {% if not product %}
-<div class="bd-content">
+<div class="bd-flex" style="align-items: center; justify-content: space-between; padding: 4px 20px 10px;">
   <h1 class="bd-h1">Demand forecast</h1>
+</div>
+<div class="bd-content" style="padding-top: 4px;">
+  {% if forecast_rows %}
+  <div class="bd-list">
+    {% for row in forecast_rows %}
+    <a class="bd-row" style="align-items: center; gap: 12px;" href="{{ url_for('v2.forecast', product_id=row.product.id) }}">
+      <div class="bd-row__body">
+        <span class="bd-row__title">{{ row.product.canonical_name }}</span>
+        <span class="bd-row__meta">{{ row.product.category or "Uncategorised" }}{% if row.product.unit_of_measure %} &middot; {{ row.product.unit_of_measure }}{% endif %}{% if row.suggested is not none %} &middot; {{ "%.1f" | format(row.suggested) }}{% endif %}</span>
+      </div>
+      {% set display = forecast_method_display(row.method) %}
+      {% if display.kind == "model" %}
+      <span class="bd-chip" style="color: var(--bd-steel-dark); background: var(--bd-tint-steel-bg);">{{ display.label }}</span>
+      {% else %}
+      <span class="bd-chip bd-chip--neutral">{{ display.label }}</span>
+      {% endif %}
+    </a>
+    {% endfor %}
+  </div>
+  {% elif products %}
+  <div class="bd-card bd-empty">No forecasts yet. A product needs order history before there is a quantity to suggest.</div>
+  {% else %}
   <div class="bd-card bd-empty">No products yet. Scan a supplier order to start building product history.</div>
+  {% endif %}
 </div>
 {% else %}
-<form method="get" action="{{ url_for('v2.forecast_index') }}" onchange="this.submit()" style="padding: 4px 20px 0;">
+<div style="padding: 4px 20px 0;">
   <div class="bd-card" style="display: flex; align-items: center; gap: 12px;">
     <div class="bd-row__body">
-      <select name="product_id" style="border: none; background: transparent; font-size: 16px; font-weight: 600; font-family: inherit; color: var(--bd-ink); width: 100%; appearance: none;">
+      <select aria-label="Product" onchange="if (this.value) window.location.href = this.value" style="border: none; background: transparent; font-size: 16px; font-weight: 600; font-family: inherit; color: var(--bd-ink); width: 100%; appearance: none;">
         {% for p in products %}
-        <option value="{{ p.id }}" {{ "selected" if p.id == product.id }}>{{ p.canonical_name }}</option>
+        <option value="{{ url_for('v2.forecast', product_id=p.id) }}" {{ "selected" if p.id == product.id }}>{{ p.canonical_name }}</option>
         {% endfor %}
       </select>
       <span class="bd-row__meta">{{ product.category or "Uncategorised" }}{% if product.unit_of_measure %} &middot; {{ product.unit_of_measure }}{% endif %}</span>
     </div>
     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--bd-disabled)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"></path></svg>
   </div>
-</form>
+</div>
 
 <div class="bd-content" style="padding-top: 12px;">
   {% if forecast_value is not none %}
@@ -33,14 +56,15 @@
       {% if range_ %}<span class="bd-subtle" style="padding-left: 4px;">&plusmn; {{ "%.1f" | format(range_) }}</span>{% endif %}
     </div>
     <div class="bd-flex bd-gap-8" style="flex-wrap: wrap; margin-top: 10px;">
-      {% if latest_forecast and latest_forecast.method.startswith("ml:") %}
-      <span class="bd-badge bd-badge--steel">{{ latest_forecast.method }}</span>
+      {% set method_name = latest_forecast.method if latest_forecast else "baseline" %}
+      {% set display = forecast_method_display(method_name) %}
+      {% if display.kind == "model" %}
+      <span class="bd-badge bd-badge--steel">{{ display.label }}</span>
       {% else %}
-      <span class="bd-chip bd-chip--neutral">baseline</span>
+      <span class="bd-chip bd-chip--neutral">{{ display.label }}</span>
       {% endif %}
-      {% if baseline is not none %}
-      <span class="bd-chip bd-chip--neutral">baseline {{ "%.1f" | format(baseline) }}</span>
-      {% endif %}
+      {% set comparison = forecast_comparison_label(method_name, baseline, baseline_count) %}
+      {% if comparison %}<span class="bd-chip bd-chip--neutral">{{ comparison }}</span>{% endif %}
     </div>
     <div class="bd-caption" style="border-top: 1px solid var(--bd-line-soft); padding-top: 10px; margin-top: 12px;">
       Rolling {{ window }}-order average, or the registered model when one beats it. Range is the sample standard deviation of the last {{ window }} orders.

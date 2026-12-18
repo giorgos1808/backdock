@@ -340,15 +340,12 @@ module "observability" {
   source = "./modules/observability"
 
   resource_group_name                      = azurerm_resource_group.main.name
-  location                                 = azurerm_resource_group.main.location
   name_prefix                              = local.name_prefix
   tags                                     = local.tags
   container_app_environment_id             = module.container_app.container_app_environment_id
   container_app_environment_default_domain = module.container_app.container_app_environment_default_domain
   acr_name                                 = local.acr_name
   acr_login_server                         = module.acr[0].login_server
-  acr_id                                   = module.acr[0].id
-  key_vault_id                             = module.keyvault.key_vault_id
   storage_account_id                       = module.storage.storage_account_id
   storage_account_name                     = module.storage.storage_account_name
   storage_account_primary_access_key       = module.storage.primary_access_key

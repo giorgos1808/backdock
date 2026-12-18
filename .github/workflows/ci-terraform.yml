@@ -29,9 +29,9 @@ jobs:
   validate:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: hashicorp/setup-terraform@v3
+      - uses: hashicorp/setup-terraform@v4
         with:
           terraform_version: ${{ env.TF_VERSION }}
 
@@ -46,7 +46,7 @@ jobs:
       - name: Validate
         run: terraform -chdir=terraform validate
 
-      - uses: terraform-linters/setup-tflint@v4
+      - uses: terraform-linters/setup-tflint@v6
         with:
           tflint_version: v0.53.0
 
@@ -58,7 +58,7 @@ jobs:
   security:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # Advisory to begin with. Checkov flags a lot on a first run; triage the
       # findings, add `#checkov:skip=` comments with reasons for the ones that
@@ -82,23 +82,45 @@ jobs:
       matrix:
         env: [dev]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: azure/login@v2
+      # The AZURE_* variables live on the GitHub Environment, which a job-level
+      # `if` can't see (it's evaluated before the environment is attached), so
+      # the check is a step. Until the Environment is set up (terraform/README.md),
+      # the plan is skipped with a notice instead of failing every run.
+      - name: Check Azure configuration
+        id: azure
+        env:
+          AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+          AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+          AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+        run: |
+          if [ -n "$AZURE_CLIENT_ID" ] && [ -n "$AZURE_TENANT_ID" ] && [ -n "$AZURE_SUBSCRIPTION_ID" ]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Skipping terraform plan: AZURE_CLIENT_ID/AZURE_TENANT_ID/AZURE_SUBSCRIPTION_ID are not set on the '${{ matrix.env }}' GitHub Environment. See terraform/README.md."
+          fi
+
+      - uses: azure/login@v3
+        if: steps.azure.outputs.configured == 'true'
         with:
           client-id: ${{ vars.AZURE_CLIENT_ID }}
           tenant-id: ${{ vars.AZURE_TENANT_ID }}
           subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
 
-      - uses: hashicorp/setup-terraform@v3
+      - uses: hashicorp/setup-terraform@v4
+        if: steps.azure.outputs.configured == 'true'
         with:
           terraform_version: ${{ env.TF_VERSION }}
 
       - name: Init
+        if: steps.azure.outputs.configured == 'true'
         run: terraform -chdir=terraform init -backend-config=backend-configs/${{ matrix.env }}.hcl
 
       - name: Plan
         id: plan
+        if: steps.azure.outputs.configured == 'true'
         # -no-color so the output is readable in the PR comment; -detailed-exitcode
         # would fail the job on any drift, which isn't what we want here —
         # a plan with changes is the normal case on a PR.
@@ -108,8 +130,8 @@ jobs:
             -no-color -input=false -out=tfplan | tee plan.txt
 
       - name: Post plan to the pull request
-        if: github.event_name == 'pull_request'
-        uses: actions/github-script@v7
+        if: github.event_name == 'pull_request' && steps.azure.outputs.configured == 'true'
+        uses: actions/github-script@v9
         env:
           TF_ENV: ${{ matrix.env }}
         with:

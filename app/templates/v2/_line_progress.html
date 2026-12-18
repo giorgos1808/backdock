@@ -1,0 +1,5 @@
+<div class="bd-progress"{% if progress_style %} style="{{ progress_style }}"{% endif %}>
+  {% for segment in progress.segments %}
+  <div class="bd-progress__seg--{{ segment.tone }}" style="flex-grow: {{ segment.count }};"></div>
+  {% endfor %}
+</div>

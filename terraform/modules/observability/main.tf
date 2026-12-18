@@ -1,14 +1,3 @@
-terraform {
-  required_providers {
-    null = {
-      source = "hashicorp/null"
-    }
-    local = {
-      source = "hashicorp/local"
-    }
-  }
-}
-
 # Pinned to the same versions already validated locally (see
 # deploy/docker-compose.observability.yml) so Azure behavior matches what was
 # proven out in Phase 1/2.
