@@ -12,6 +12,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from app.routes.v2 import _desktop_context
+from tests.conftest import TEST_API_KEY
 
 FROZEN_NOW = datetime(2026, 12, 18, 11, 58, tzinfo=UTC)
 EXPECTED_TODAY = FROZEN_NOW.strftime("%A %d %B %Y · %H:%M")
@@ -92,7 +93,7 @@ def test_desktop_context_always_includes_chrome(app):
 @pytest.mark.parametrize("path", DESKTOP_PAGES)
 def test_desktop_pages_render_shared_chrome(app, path):
     with app.app_context(), patch("app.routes.v2.datetime", _FrozenDatetime), _quiet_desktop_queries():
-        response = app.test_client().get(path)
+        response = app.test_client().get(path, headers={"X-API-Key": TEST_API_KEY})
 
     assert response.status_code == 200
     _assert_chrome(response.get_data(as_text=True))

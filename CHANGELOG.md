@@ -150,8 +150,9 @@ Notable changes to this project. Format loosely follows
 - `pip-audit` in `ci-app` is a blocking gate and audits `requirements.txt`,
   `requirements-dev.txt`, `requirements-forecaster.txt`, and
   `ml/requirements.txt`. pytest is pinned to >=9.0.3 (CVE-2025-71176),
-  pyarrow to >=23.0.1 (CVE-2026-25087), and mlflow to >=3.18 (the 2.22 line
-  is covered by advisories fixed in 3.x, through CVE-2026-53995). mlflow 3.18
+  pyarrow to >=26.0.1 (CVE-2026-25087 is fixed in 23.0.1; 26.0.1 stays
+  under mlflow's pyarrow cap), and mlflow to >=3.18.1 (the 2.22 line is
+  covered by advisories fixed in 3.x, through CVE-2026-53995). mlflow 3.18
   refuses the default `./mlruns` store; `train.py` and `evaluate.py` opt back
   in so a run without a workspace tracking URI still logs.
 
@@ -168,8 +169,11 @@ Notable changes to this project. Format loosely follows
   `lot_number` 100, `source_filename` 255); the full text stays in
   `raw_result`. If deleting the blob also fails, its name is logged for
   cleanup. Storage failures on the JSON routes are `502` and database
-  failures are `500`, both with a JSON body. The v2 camera form gets the
-  same status as an error page unless the request asks for JSON.
+  failures are `500`, both with a JSON body, and neither body includes
+  Azure's exception text. A v2 browser upload stays on the form with that
+  status. A client that asks for JSON still gets the JSON body for storage,
+  database, and content-check failures. Image Analysis and Document
+  Intelligence failures stay on the form even when the client prefers JSON.
 - A label a person has rejected, accepted as expired, or reassigned remembers
   that on `product_labels.manually_resolved`. Later edits no longer run the
   matcher over it. `PATCH` with `"rematch": true` still does, and clears the

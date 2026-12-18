@@ -59,7 +59,8 @@ def train_model(train_df, val_df):
     model.fit(
         train_df[FEATURE_COLUMNS],
         train_df[TARGET_COLUMN],
-        eval_set=[(val_df[FEATURE_COLUMNS], val_df[TARGET_COLUMN])],
+        eval_X=val_df[FEATURE_COLUMNS],
+        eval_y=val_df[TARGET_COLUMN],
         eval_metric="mape",
         categorical_feature=CATEGORICAL_COLUMNS,
         callbacks=[lgb.early_stopping(50, verbose=False)],

@@ -11,6 +11,7 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 from app.services.v2_display import forecast_comparison_label, forecast_method_display
+from tests.conftest import TEST_API_KEY
 
 TEMPLATES = Path(__file__).resolve().parents[2] / "app" / "templates" / "v2"
 FORECAST_TEMPLATES = (
@@ -100,7 +101,7 @@ class TestForecastTemplates:
 class TestForecastIndex:
     def test_empty_catalogue_renders_an_empty_state(self, app):
         with app.app_context(), patch("app.routes.v2.Product.query", _products_query([])):
-            response = app.test_client().get("/v2/products/forecast")
+            response = app.test_client().get("/v2/products/forecast", headers={"X-API-Key": TEST_API_KEY})
 
         assert response.status_code == 200
         html = response.get_data(as_text=True)
@@ -115,7 +116,7 @@ class TestForecastIndex:
             patch("app.routes.v2.product_histories", return_value={}),
             patch("app.routes.v2._latest_forecasts", return_value={}),
         ):
-            response = app.test_client().get("/v2/products/forecast")
+            response = app.test_client().get("/v2/products/forecast", headers={"X-API-Key": TEST_API_KEY})
 
         assert response.status_code == 200
         html = response.get_data(as_text=True)
@@ -134,7 +135,9 @@ class TestForecastIndex:
             patch("app.routes.v2.product_histories", return_value={product_id: [SimpleNamespace(quantity=8)]}),
             patch("app.routes.v2._latest_forecasts", return_value={product_id: latest}),
         ):
-            response = app.test_client().get(f"/v2/products/forecast?product_id={product_id}")
+            response = app.test_client().get(
+                f"/v2/products/forecast?product_id={product_id}", headers={"X-API-Key": TEST_API_KEY}
+            )
 
         assert response.status_code == 200
         html = response.get_data(as_text=True)

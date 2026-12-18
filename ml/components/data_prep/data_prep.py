@@ -44,7 +44,7 @@ def build_features(history: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
     history["lag_2"] = grouped.shift(2)
     history["rolling_avg_3"] = grouped.transform(lambda s: s.shift(1).rolling(3, min_periods=1).mean())
     history["month"] = history["order_date"].dt.month
-    history["day_of_week"] = history["order_date"].dt.dayofweek
+    history["day_of_week"] = history["order_date"].dt.day_of_week
 
     supplier_categorical = history["supplier_name"].astype("category")
     history["supplier_code"] = supplier_categorical.cat.codes
