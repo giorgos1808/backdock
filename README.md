@@ -25,15 +25,10 @@ Originals live in Azure Blob Storage; all structured data lives in Postgres.
 
 ## Repository status
 
-**This repository is mid-import and is not yet runnable from a clone.** The
-application's backend — models, services, routes — is here, along with the
-database schema, the ML pipeline, and the templates for the label and
-forecasting flows. The stylesheets, the remaining templates, the entry point,
-tests, infrastructure and CI have not been pushed yet.
-
-If you are reading the code to see how it works, everything below is real and
-complete. If you are trying to run it, come back once the sections under
-[Not here yet](#not-here-yet) have landed.
+The tree is complete enough to run from a clone. Application code, both
+interfaces, stylesheets, `wsgi.py`, tests, Terraform, CI, the container
+image, docs, and scripts are all here. Postgres and Azure credentials are
+still required — see [docs/local-development.md](docs/local-development.md).
 
 ## What's here
 
@@ -46,7 +41,7 @@ app/
   metrics.py         The crm.* OpenTelemetry counters
   telemetry.py       OTLP/HTTP tracing, metrics and logs; inert unless
                      OTEL_EXPORTER_OTLP_ENDPOINT is set
-  routes/            Blueprints: pages, scans, orders, labels, products
+  routes/            Blueprints: pages, scans, orders, labels, products, v2
   services/          Where the work happens:
                        vision.py                  Azure AI Vision client
                        document_intelligence.py   Invoice and layout
@@ -61,8 +56,20 @@ app/
                        storage.py                 Blob Storage
                        text.py                    Normalisation shared by
                                                   the matchers
-  templates/         Jinja templates for the label and forecasting flows,
-                     plus base.html, index.html and gallery.html.
+  templates/         v1 Jinja templates for every flow: the order pages
+                     (order_upload.html, order_result.html, order_detail.html,
+                     orders_list.html), the general scan (result.html,
+                     review_result.html, scan_detail.html, image_labels.html),
+                     the label pages, the forecasts_*.html pages, plus
+                     base.html, index.html and gallery.html
+  templates/v2/      Redesigned interface. Mobile entry is /v2
+                     (dock.html, tab bar: Dock, Orders, Forecast, Scans).
+                     Desktop entry is /v2/dashboard (dashboard.html); the
+                     rest of the desk lives at /v2/desktop/*
+  static/css/        style.css (v1) and v2.css (v2)
+
+wsgi.py              Entry point. `python wsgi.py` locally; the web image
+                     runs `gunicorn wsgi:app` with FLASK_APP=wsgi.py
 
 migrations/          Six Alembic revisions, from the initial scans table
                      through supplier orders, the products catalogue and
@@ -76,6 +83,43 @@ ml/                  The Azure ML pipeline that trains the quantity
 observability/       Tempo, Loki, Prometheus, Promtail and OTel Collector
                      configuration for the self-hosted stack
 
+tests/               tests/unit/ covers extraction, reconciliation,
+                     forecasting, the model registry, the demand-dataset
+                     loader and ML training. tests/integration/ is a smoke
+                     suite that needs a real Postgres. tests/conftest.py
+                     builds the app with placeholder Azure credentials
+
+terraform/           Azure infrastructure. bootstrap/ creates the storage
+                     account remote state lives in;
+                     modules cover networking, postgres, storage, cognitive,
+                     keyvault, acr, container_app, observability, jumpbox
+                     and ml; environments/ and backend-configs/ cover dev,
+                     prod and test. See terraform/README.md
+
+.github/workflows/   ci-app.yml, ci-ml.yml and ci-terraform.yml on pull
+                     requests and on push to main (path-filtered).
+                     cd-app.yml deploys the web image on push to main, or
+                     by hand. ml-train.yml and terraform-apply.yml are
+                     manual workflow_dispatch runs
+
+Dockerfile           Two targets: web (default, gunicorn on port 5000) and
+                     forecaster (`python -m scripts.run_forecasts`)
+deploy/              docker-compose.yml (local Postgres and the app),
+                     docker-compose.azure.yml (the app against Azure
+                     Postgres through an SSH tunnel), and
+                     docker-compose.observability.yml (Tempo, Loki,
+                     Prometheus, Promtail, Grafana, the OTel collector)
+
+docs/                architecture, usage, local-development, deployment,
+                     runbook, ml-pipeline, the minimal-cost local plan,
+                     and cost-report-v1 through cost-report-v4
+
+scripts/             backfill_products.py and run_forecasts.py for the
+                     catalogue and batch forecasts; load_demand_dataset.py
+                     and load_label_samples.py for sample data;
+                     open-ml-studio.ps1 opens ml.azure.com in Chrome
+                     through an SSH SOCKS tunnel to the jump box
+
 requirements.txt                Runtime dependencies for the web image
 requirements-forecaster.txt     Adds the scoring stack — azure-ai-ml and
                                 lightgbm — for the forecaster image only
@@ -86,21 +130,6 @@ The dependency split is deliberate: the forecaster's scoring stack is roughly
 two thirds of the image, and `app/services/model_registry.py` imports it
 lazily, so the web image falls back to the rolling-average baseline when it is
 absent.
-
-## Not here yet
-
-| | |
-| --- | --- |
-| `app/static/` | The stylesheets — nothing here renders styled without them |
-| The order and general-scan templates | `order_*.html`, `orders_list.html`, `result.html`, `review_result.html`, `scan_detail.html` |
-| `app/templates/v2/`, `app/routes/v2.py` | The redesigned interface, desktop and mobile |
-| `wsgi.py` | The entry point |
-| `tests/` | Unit and integration suites |
-| `terraform/` | Azure infrastructure as code |
-| `.github/workflows/` | CI and deployment pipelines |
-| `Dockerfile`, `deploy/` | Container image and the local Compose stacks |
-| `docs/` | Architecture, usage, deployment, runbook, ML pipeline |
-| `scripts/` | Dataset loaders and the batch forecast run |
 
 ## Requirements
 
