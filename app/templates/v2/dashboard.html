@@ -139,15 +139,16 @@
           {% endif %}
         </td>
         <td>
-          {% if row.method.startswith("ml:") %}
-          <span class="bd-chip" style="color: var(--bd-steel-dark); background: var(--bd-tint-steel-bg);">{{ row.method }}</span>
+          {% set display = forecast_method_display(row.method) %}
+          {% if display.kind == "model" %}
+          <span class="bd-chip" style="color: var(--bd-steel-dark); background: var(--bd-tint-steel-bg);">{{ display.label }}</span>
           {% else %}
-          <span class="bd-chip bd-chip--neutral">baseline</span>
+          <span class="bd-chip bd-chip--neutral">{{ display.label }}</span>
           {% endif %}
         </td>
         <td style="text-align: right; color: var(--bd-ink-2);">{{ "%.1f" | format(row.baseline) if row.baseline is not none else "—" }}</td>
         <td style="text-align: right;" class="bd-display">{{ "%.1f" | format(row.suggested) if row.suggested is not none else "—" }}</td>
-        <td style="text-align: right; color: var(--bd-ink-2);">{{ "&plusmn; %.1f" | format(row.range) | safe if row.range is not none else "—" }}</td>
+        <td style="text-align: right; color: var(--bd-ink-2);">{% if row.range is not none %}&plusmn; {{ "%.1f" | format(row.range) }}{% else %}—{% endif %}</td>
       </tr>
       {% endfor %}
     </tbody>
