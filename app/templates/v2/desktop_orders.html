@@ -26,6 +26,9 @@
 </div>
 
 <div class="bd-card" style="padding: 0; flex-grow: 1; display: flex; flex-direction: column; overflow: hidden;">
+  {% if orders_truncated %}
+  <div class="bd-caption" style="padding: 10px 20px 0;">Showing the latest {{ orders_cap }} orders.</div>
+  {% endif %}
   {% if rows %}
   <div style="overflow: auto; flex-grow: 1;">
     <table class="bd-table">
@@ -40,16 +43,12 @@
           <td style="color: var(--bd-muted);">{{ row.order.created_at.strftime("%d %b %H:%M") }}</td>
           <td style="text-align: right; color: var(--bd-ink-2);">{{ row.reconciliation.total_items }}</td>
           <td>
-            {% if row.reconciliation.total_items %}
+            {% if row.progress.total %}
             <div class="bd-flex bd-gap-8" style="align-items: center;">
-              {% set flagged = row.reconciliation.problem_labels | length %}
-              {% set waiting = [row.reconciliation.total_items - row.reconciliation.matched_items - flagged, 0] | max %}
-              <div class="bd-progress" style="width: 108px; height: 5px;">
-                <div class="bd-progress__seg--matched" style="flex-grow: {{ row.reconciliation.matched_items or 0.0001 }};"></div>
-                <div class="bd-progress__seg--expired" style="flex-grow: {{ flagged or 0.0001 }};"></div>
-                <div class="bd-progress__seg--waiting" style="flex-grow: {{ waiting or 0.0001 }};"></div>
-              </div>
-              <span class="bd-caption">{{ row.reconciliation.matched_items }} of {{ row.reconciliation.total_items }}</span>
+              {% with progress=row.progress, progress_style="width: 108px; height: 5px;" %}
+              {% include "v2/_line_progress.html" %}
+              {% endwith %}
+              <span class="bd-caption">{{ row.progress.matched }} of {{ row.progress.total }}{% if row.progress.unmatched %} &middot; {{ row.progress.unmatched }} unmatched{% endif %}{% if row.progress.no_order %} &middot; {{ row.progress.no_order }} no order{% endif %}</span>
             </div>
             {% else %}
             <span class="bd-caption">Nothing extracted &mdash; re-scan</span>
