@@ -123,3 +123,58 @@ def restored_match_status(label) -> str:
     if expiration is not None and expiration <= date.today():
         return "expired"
     return "matched"
+
+
+def forecast_method_display(method: str | None) -> dict[str, str]:
+    """Friendly label for a stored forecast ``method``.
+
+    ``generate_forecast`` keeps writing ``baseline`` or ``ml:<version>``
+    (including ``ml:local``). A heuristic method, when one is stored, stays
+    stored as ``heuristic`` or ``heuristic:<name>``. This only chooses the
+    words the v2 screens print. ``kind`` is ``model``, ``heuristic``,
+    ``baseline``, or ``other``, so a template can style a registered model
+    differently without inspecting the raw string.
+    """
+    raw = method.strip() if isinstance(method, str) else ""
+    lowered = raw.lower()
+
+    if lowered.startswith("ml:"):
+        version = raw.split(":", 1)[1].strip()
+        if version.lower() == "local":
+            label = "Local model"
+        elif version:
+            label = f"Model v{version}"
+        else:
+            label = "Model"
+        return {"label": label, "kind": "model"}
+
+    if lowered == "heuristic" or lowered.startswith("heuristic:"):
+        detail = raw.split(":", 1)[1].strip() if ":" in raw else ""
+        detail = " ".join(detail.replace("_", " ").split())
+        label = f"Heuristic · {detail}" if detail else "Heuristic"
+        return {"label": label, "kind": "heuristic"}
+
+    if lowered in {"", "baseline"}:
+        return {"label": "Rolling average", "kind": "baseline"}
+
+    words = " ".join(raw.replace("_", " ").split())
+    label = words[:1].upper() + words[1:] if words else "Rolling average"
+    return {"label": label, "kind": "other"}
+
+
+def forecast_comparison_label(method: str | None, baseline: float | None, count: int = 3) -> str | None:
+    """Second chip beside the method label.
+
+    The method chip already names the approach, so this one must say
+    something else. ``count`` is how many orders actually went into the
+    rolling average (the window, or fewer when history is shorter). A
+    rolling average names itself; the chip says that count. A model or
+    heuristic chip is the rolling average being compared with the suggestion.
+    """
+    if baseline is None:
+        return None
+    used = max(int(count), 0)
+    if forecast_method_display(method)["kind"] == "baseline":
+        noun = "order" if used == 1 else "orders"
+        return f"last {used} {noun}"
+    return f"{used}-order avg {float(baseline):.1f}"

@@ -24,7 +24,14 @@ from app.services.navigation import safe_return_to
 from app.services.orders import create_order_from_upload
 from app.services.reconciliation import MATCH_THRESHOLD, order_status, reconciliation_summary
 from app.services.scans import allowed_file, create_scan_from_upload
-from app.services.v2_display import document_title, line_progress, line_unit, restored_match_status
+from app.services.v2_display import (
+    document_title,
+    forecast_comparison_label,
+    forecast_method_display,
+    line_progress,
+    line_unit,
+    restored_match_status,
+)
 
 CONFIDENCE_FLAG_THRESHOLD = 0.80
 
@@ -155,7 +162,12 @@ def _today_label() -> str:
 
 @v2_bp.context_processor
 def _v2_display_helpers():
-    return {"document_title": document_title, "line_unit": line_unit}
+    return {
+        "document_title": document_title,
+        "line_unit": line_unit,
+        "forecast_method_display": forecast_method_display,
+        "forecast_comparison_label": forecast_comparison_label,
+    }
 
 
 OPEN_EXCEPTION_STATUSES = ["unmatched", "expired", "no_order"]
@@ -759,23 +771,49 @@ def accept_label(order_id, label_id):
 
 @v2_bp.route("/products/forecast", methods=["GET"])
 def forecast_index():
-    """No product picked yet — jump to whichever product last got a forecast,
-    same "show an example rather than nothing" default v1's forecast
-    dashboard uses.
+    """Forecast tab landing: pick a product, instead of jumping to the newest one.
+
+    Products with a stored forecast or any order history are listed. An empty
+    catalogue, or a catalogue with nothing to forecast from, stays on this
+    page with an empty state.
     """
-    picked = request.args.get("product_id", type=uuid.UUID)
-    if picked is not None:
-        return redirect(url_for("v2.forecast", product_id=picked))
+    products = Product.query.order_by(Product.canonical_name.asc()).limit(500).all()
+    return render_template(
+        "v2/forecast.html",
+        active_tab="forecast",
+        today=_today_label(),
+        product=None,
+        products=products,
+        forecast_rows=_forecast_picker_rows(products),
+    )
 
-    latest = ProductForecast.query.order_by(ProductForecast.predicted_at.desc()).first()
-    if latest is not None:
-        return redirect(url_for("v2.forecast", product_id=latest.product_id))
 
-    any_product = Product.query.order_by(Product.canonical_name.asc()).first()
-    if any_product is not None:
-        return redirect(url_for("v2.forecast", product_id=any_product.id))
+def _forecast_picker_rows(products):
+    """Products the forecast tab can open: a stored forecast or any history.
 
-    return render_template("v2/forecast.html", active_tab="forecast", today=_today_label(), product=None, products=[])
+    The stored ``method`` is passed through unchanged. Templates map it to a
+    friendly label when they render.
+    """
+    if not products:
+        return []
+    product_ids = [product.id for product in products]
+    histories = product_histories(product_ids)
+    latest_forecasts = _latest_forecasts(product_ids)
+    rows = []
+    for product in products:
+        history = histories.get(product.id, [])
+        latest = latest_forecasts.get(product.id)
+        baseline = baseline_from_history(history)
+        if latest is None and baseline is None:
+            continue
+        rows.append(
+            {
+                "product": product,
+                "method": latest.method if latest is not None else "baseline",
+                "suggested": float(latest.predicted_quantity) if latest is not None else baseline,
+            }
+        )
+    return rows
 
 
 def _order_history_chart(
@@ -841,6 +879,7 @@ def _forecast_context(product) -> dict:
     baseline = baseline_from_history(history)
     range_ = range_from_history(history)
     forecast_value = float(latest_forecast.predicted_quantity) if latest_forecast else baseline
+    baseline_count = min(len(history), DEFAULT_WINDOW)
 
     chart = _order_history_chart(
         history,
@@ -858,6 +897,7 @@ def _forecast_context(product) -> dict:
         "chart": chart,
         "recent_orders": list(reversed(history[-8:])),
         "window": DEFAULT_WINDOW,
+        "baseline_count": baseline_count,
     }
 
 
