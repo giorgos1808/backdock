@@ -63,7 +63,7 @@
 
   {% if label.match_status in ("expired", "unmatched", "no_order") %}
   <div class="bd-flex-col bd-gap-8" style="margin-top: auto; padding-bottom: 4px;">
-    <form method="post" action="{{ url_for('v2.resolve_exception', order_id=label.order_id, label_id=label.id) }}">
+    <form method="post" action="{{ resolve_url }}">
       <input type="hidden" name="action" value="reject">
       <button type="submit" class="bd-btn bd-btn--danger">
         <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12"></path><path d="M18 6L6 18"></path></svg>
@@ -72,14 +72,14 @@
     </form>
 
     {% if label.match_status == "expired" %}
-    <form method="post" action="{{ url_for('v2.resolve_exception', order_id=label.order_id, label_id=label.id) }}">
+    <form method="post" action="{{ resolve_url }}">
       <input type="hidden" name="action" value="accept_anyway">
       <button type="submit" class="bd-btn bd-btn--secondary" style="height: 56px; font-size: 15px;">Accept anyway — mark down</button>
     </form>
     {% endif %}
 
     {% if label.match_status == "unmatched" and label.order.items %}
-    <form method="post" action="{{ url_for('v2.resolve_exception', order_id=label.order_id, label_id=label.id) }}" class="bd-flex" style="gap: 8px;">
+    <form method="post" action="{{ resolve_url }}" class="bd-flex" style="gap: 8px;">
       <input type="hidden" name="action" value="reassign">
       <select name="order_item_id" required style="flex-grow: 1; height: 48px; border-radius: 24px; border: 1px solid var(--bd-line); padding: 0 16px; font-size: 14px; background: var(--bd-surface); color: var(--bd-ink);">
         <option value="" disabled selected>Reassign to line&hellip;</option>
@@ -92,8 +92,8 @@
     {% endif %}
 
     <div class="bd-btn-row">
-      <a class="bd-btn bd-btn--secondary" style="height: 48px;" href="{{ url_for('v2.camera') }}?mode=label&amp;order_id={{ label.order_id }}">Re-scan label</a>
-      <a class="bd-btn bd-btn--secondary" style="height: 48px;" href="{{ url_for('v2.receiving', order_id=label.order_id) }}">Back to order</a>
+      <a class="bd-btn bd-btn--secondary" style="height: 48px;" href="{{ rescan_url }}">Re-scan label</a>
+      <a class="bd-btn bd-btn--secondary" style="height: 48px;" href="{{ back_to_order }}">Back to order</a>
     </div>
   </div>
   {% endif %}
@@ -101,10 +101,19 @@
 {% endblock %}
 
 {% block actionbar %}
-{% if next_label %}
-<div class="bd-actionbar" style="flex-direction: row; align-items: center; justify-content: space-between;">
-  <span class="bd-subtle">Next: {{ next_label.product_name or "Unrecognised product" }}</span>
-  <a style="font-size: 13px; font-weight: 600; color: var(--bd-steel);" href="{{ url_for('v2.exception', order_id=next_label.order_id, label_id=next_label.id) }}">Skip &rarr;</a>
+<div class="bd-actionbar" style="flex-direction: row; align-items: center; justify-content: space-between; gap: 12px;">
+  <span class="bd-subtle">
+    {{ label.order.supplier_name or "Unknown supplier" }}
+    {% if label.order.order_number %}&middot; {{ label.order.order_number }}{% endif %}
+    {% if next_label %}
+      &middot; Next: {{ next_label.product_name or "Unrecognised product" }}
+      {% if next_label.order_id != label.order_id and next_label.order %}
+        &middot; {{ next_label.order.supplier_name or "Unknown supplier" }}
+      {% endif %}
+    {% endif %}
+  </span>
+  {% if skip_url %}
+  <a style="font-size: 13px; font-weight: 600; color: var(--bd-steel); flex: none;" href="{{ skip_url }}">Skip &rarr;</a>
+  {% endif %}
 </div>
-{% endif %}
 {% endblock %}

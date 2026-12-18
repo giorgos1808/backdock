@@ -62,7 +62,7 @@
             </span>
           </td>
           <td style="color: var(--bd-muted);">{{ row.age }}</td>
-          <td style="text-align: right;"><a style="font-weight: 600;" href="{{ url_for('v2.exception', order_id=row.label.order_id, label_id=row.label.id) }}">Review</a></td>
+          <td style="text-align: right;"><a style="font-weight: 600;" href="{{ url_for('v2.exception', order_id=row.label.order_id, label_id=row.label.id, return_to=request.full_path.rstrip('?'), scope='queue') }}">Review</a></td>
         </tr>
         {% endfor %}
       </tbody>
