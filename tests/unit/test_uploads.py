@@ -1,8 +1,14 @@
 """Upload validation and safe serving (app/services/uploads.py), plus the
-upload routes that can reject a file before touching the database."""
+upload routes that can reject a file before calling Azure.
+
+The desktop form re-renders on rejection, and that shell counts orders for
+the sidebar. Those counts are stubbed here so the unit job, which runs
+before migrations, does not need the tables.
+"""
 
 import io
-from unittest.mock import Mock
+from contextlib import contextmanager, nullcontext
+from unittest.mock import MagicMock, Mock, patch
 
 import pytest
 from werkzeug.datastructures import FileStorage
@@ -122,13 +128,33 @@ def upload_app():
     return application
 
 
+@contextmanager
+def _quiet_desktop_counts():
+    query = MagicMock(name="empty-query")
+    query.filter.return_value = query
+    query.count.return_value = 0
+    with (
+        patch("app.routes.v2.SupplierOrder.query", new=query),
+        patch("app.routes.v2.ProductLabel.query", new=query),
+    ):
+        yield
+
+
 class TestUploadRoutesRejectBadFiles:
     @pytest.mark.parametrize("path", ["/v2/orders/scan", "/v2/desktop/orders/scan", "/orders/scan"])
     @pytest.mark.parametrize(
         ("data", "filename"), [(HTML, "evil.html"), (HTML, "evil.pdf"), (HTML, "evil.png"), (b"", "empty.png")]
     )
     def test_order_uploads(self, upload_app, path, data, filename):
-        response = upload_app.test_client().post(path, data={"document": (io.BytesIO(data), filename)})
+        # Patching Model.query reads the scoped session, which needs an app
+        # context. The desktop shell's sidebar counts are the only queries
+        # this rejection makes.
+        if path.startswith("/v2/desktop"):
+            stack = (upload_app.app_context(), _quiet_desktop_counts())
+        else:
+            stack = (nullcontext(), nullcontext())
+        with stack[0], stack[1]:
+            response = upload_app.test_client().post(path, data={"document": (io.BytesIO(data), filename)})
 
         assert response.status_code == 400
         upload_app.document_intelligence.analyze_invoice.assert_not_called()
