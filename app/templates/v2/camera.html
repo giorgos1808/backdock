@@ -29,6 +29,8 @@
     .cam-shutter__dot { width: 60px; height: 60px; border-radius: 30px; background: #f4f2ee; }
     .cam-file-input { display: none; }
     .cam-submit { margin-top: 12px; }
+    .cam-alert { margin: 0 12px; padding: 12px 14px; border-radius: 12px; background: rgba(232, 117, 110, 0.18); color: #f4f2ee; font-size: 14px; line-height: 1.4; }
+    .cam-status { margin: 0; text-align: center; font-size: 13px; color: #f4f2ee; }
   </style>
 </head>
 <body>
@@ -49,6 +51,9 @@
   </div>
 
   <form id="cam-form" method="post" action="{{ form_action }}" enctype="multipart/form-data">
+    {% if error %}
+    <p class="cam-alert" role="alert">{{ error }}</p>
+    {% endif %}
     <div class="cam-viewfinder">
       <img id="cam-preview" class="cam-preview" hidden alt="Selected photo preview">
       <p id="cam-placeholder">
@@ -87,6 +92,7 @@
         required
       >
 
+      <p id="cam-status" class="cam-status" role="status" hidden></p>
       <button type="submit" id="cam-submit" class="bd-btn bd-btn--primary cam-submit" style="display: none;">{% if mode == "order" %}Use this file{% else %}Use this photo{% endif %}</button>
     </div>
   </form>
@@ -107,6 +113,23 @@
     }
     submitBtn.style.display = "flex";
     submitBtn.scrollIntoView({ behavior: "smooth", block: "end" });
+  });
+
+  var form = document.getElementById("cam-form");
+  var uploadStatus = document.getElementById("cam-status");
+  var extracting = false;
+  form.addEventListener("submit", function (event) {
+    if (extracting) {
+      event.preventDefault();
+      return;
+    }
+    extracting = true;
+    form.setAttribute("aria-busy", "true");
+    submitBtn.setAttribute("aria-busy", "true");
+    submitBtn.disabled = true;
+    submitBtn.textContent = "Extracting the document…";
+    uploadStatus.hidden = false;
+    uploadStatus.textContent = "Extracting the document…";
   });
 </script>
 </body>
