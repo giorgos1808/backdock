@@ -196,6 +196,20 @@ def _v2_display_helpers():
 OPEN_EXCEPTION_STATUSES = ["unmatched", "expired", "no_order"]
 
 
+def _open_exceptions_query():
+    """Open exceptions a reviewer can act on in v2.
+
+    product_labels.order_id is nullable, but every v2 exception screen lives
+    under /orders/<order_id>/..., so a label with no order has nowhere to link
+    to and url_for raises a BuildError that 500s the whole page. Leave those
+    out here, so the queues and the counts beside them stay in step.
+    """
+    return ProductLabel.query.filter(
+        ProductLabel.match_status.in_(OPEN_EXCEPTION_STATUSES),
+        ProductLabel.order_id.isnot(None),
+    )
+
+
 def _age(label, now=None) -> str:
     delta = (now or datetime.now(UTC)) - label.created_at
     if delta.days >= 1:
@@ -219,9 +233,7 @@ def _desktop_context(active: str) -> dict:
     return {
         "active": active,
         "orders_count": SupplierOrder.query.count(),
-        "open_exceptions_count": ProductLabel.query.filter(
-            ProductLabel.match_status.in_(OPEN_EXCEPTION_STATUSES)
-        ).count(),
+        "open_exceptions_count": _open_exceptions_query().count(),
         "today_full": now.strftime("%A %d %B %Y · %H:%M"),
         "user_initials": "BD",
         "user_name": "Backdock",
@@ -258,11 +270,9 @@ def dock():
             "started_at": started_at,
         }
 
-    open_exception_count = ProductLabel.query.filter(
-        ProductLabel.match_status.in_(OPEN_EXCEPTION_STATUSES)
-    ).count()
+    open_exception_count = _open_exceptions_query().count()
     flagged_labels = (
-        ProductLabel.query.filter(ProductLabel.match_status.in_(OPEN_EXCEPTION_STATUSES))
+        _open_exceptions_query()
         .order_by(ProductLabel.created_at.desc())
         .limit(FLAGGED_LIMIT)
         .all()
@@ -1076,11 +1086,7 @@ def dashboard():
         else:
             orders_today_open += 1
 
-    open_exceptions = (
-        ProductLabel.query.filter(ProductLabel.match_status.in_(OPEN_EXCEPTION_STATUSES))
-        .order_by(ProductLabel.created_at.desc())
-        .all()
-    )
+    open_exceptions = _open_exceptions_query().order_by(ProductLabel.created_at.desc()).all()
     exception_breakdown = Counter(label.match_status for label in open_exceptions)
     exceptions_queue = [{"label": label, "age": _age(label, now)} for label in open_exceptions[:8]]
 
@@ -1343,12 +1349,7 @@ def order_review_desktop(order_id):
 
 @v2_bp.route("/desktop/exceptions", methods=["GET"])
 def exceptions_desktop():
-    open_exceptions = (
-        ProductLabel.query.filter(ProductLabel.match_status.in_(OPEN_EXCEPTION_STATUSES))
-        .order_by(ProductLabel.created_at.desc())
-        .limit(200)
-        .all()
-    )
+    open_exceptions = _open_exceptions_query().order_by(ProductLabel.created_at.desc()).limit(200).all()
     now = datetime.now(UTC)
     rows = [{"label": label, "age": _age(label, now)} for label in open_exceptions]
 
