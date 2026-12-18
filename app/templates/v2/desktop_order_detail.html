@@ -28,16 +28,16 @@
 {% endblock %}
 
 {% block content %}
-<div class="bd-flex bd-gap-12" style="align-items: flex-start; flex-grow: 1; overflow: hidden;">
+<div class="bd-detail-layout">
 
-  <div style="width: 384px; flex: none; display: flex; flex-direction: column; gap: 16px;">
+  <div class="bd-detail-layout__side">
     <div class="bd-card">
       <div class="bd-flex" style="align-items: center; justify-content: space-between;">
         <span class="bd-h3" style="font-size: 13px;">{{ document_title(order) }}</span>
       </div>
-      <div style="height: 340px; margin-top: 12px; border-radius: 6px; background: var(--bd-sunk); display: flex; align-items: center; justify-content: center; overflow: hidden;">
+      <div class="bd-doc-preview">
         {% if not order.blob_name.lower().endswith('.pdf') %}
-        <img src="{{ url_for('orders.get_order_document', order_id=order.id) }}" alt="{{ document_title(order) }}" style="width: 100%; height: 100%; object-fit: contain;">
+        <img src="{{ url_for('orders.get_order_document', order_id=order.id) }}" alt="{{ document_title(order) }}">
         {% else %}
         <div class="bd-flex-col" style="align-items: center; gap: 8px; color: var(--bd-muted);">
           <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="2" width="18" height="20" rx="2"></rect><path d="M7 7h10M7 11h10M7 15h6"></path></svg>
@@ -55,7 +55,7 @@
     </div>
   </div>
 
-  <div class="bd-flex-col bd-gap-12" style="flex-grow: 1; overflow: hidden; height: 100%;">
+  <div class="bd-detail-layout__main">
 
     <div class="bd-card" style="display: flex; align-items: center; gap: 28px;">
       <div class="bd-flex-col" style="gap: 5px;">
@@ -74,7 +74,7 @@
       </div>
     </div>
 
-    <div class="bd-card" style="padding: 0; display: flex; flex-direction: column; overflow: hidden; max-height: 260px;">
+    <div class="bd-card bd-detail-panel bd-detail-panel--capped">
       <div class="bd-flex" style="align-items: center; justify-content: space-between; padding: 14px 20px 11px;">
         <span class="bd-h3" style="font-size: 14px;">Line items on the order</span>
         <span class="bd-caption">{{ order.items | length }} extracted</span>
@@ -108,7 +108,7 @@
       </div>
     </div>
 
-    <div class="bd-card" style="padding: 0; flex-grow: 1; display: flex; flex-direction: column; overflow: hidden;">
+    <div class="bd-card bd-detail-panel">
       <div class="bd-flex" style="align-items: center; justify-content: space-between; padding: 14px 20px 11px;">
         <span class="bd-h3" style="font-size: 14px;">Labels scanned at the dock</span>
         <span class="bd-caption">{{ labels | length }} label{{ "s" if labels | length != 1 }} &middot; threshold {{ match_threshold }}</span>

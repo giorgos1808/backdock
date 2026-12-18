@@ -77,7 +77,7 @@
       <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="var(--bd-disabled)" stroke-width="2.2"><circle cx="12" cy="12" r="9" stroke-dasharray="3 3.4"></circle></svg>
       <div class="bd-row__body">
         <span class="bd-row__title" style="color: var(--bd-ink-2);">{{ item.product_name }}</span>
-        <span class="bd-row__meta" style="color: var(--bd-faint);">{% if item.quantity is not none %}{{ item.quantity | int }} {{ line_unit(item) }} &middot; {% endif %}not scanned</span>
+        <span class="bd-row__meta" style="color: var(--bd-ink-2);">{% if item.quantity is not none %}{{ item.quantity | int }} {{ line_unit(item) }} &middot; {% endif %}not scanned</span>
       </div>
     </div>
     {% endfor %}

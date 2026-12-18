@@ -414,9 +414,9 @@ def test_phone_and_desktop_lists_say_when_they_are_truncated(client, app, copy_o
 def test_desktop_filter_badges_follow_the_search(client, recount_orders):
     html = client.get("/v2/desktop/orders", query_string={"q": "RecountZZ127e"}).get_data(as_text=True)
 
-    assert 'opacity: 0.7;">3</span>' in html
+    assert 'class="bd-filter__n">3</span>' in html
     assert 'class="bd-filter__count">1</span>' in html
-    assert html.count('opacity: 0.7;">1</span>') >= 2
+    assert html.count('class="bd-filter__n">1</span>') >= 2
     assert "Other Supplier ZZ127e" not in html
     assert "RecountZZ127e Alpha" in html
 

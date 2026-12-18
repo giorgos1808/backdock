@@ -12,7 +12,7 @@
 <form method="get" action="{{ url_for('v2.forecast_index') }}" onchange="this.submit()" style="padding: 4px 20px 0;">
   <div class="bd-card" style="display: flex; align-items: center; gap: 12px;">
     <div class="bd-row__body">
-      <select name="product_id" style="border: none; background: transparent; font-size: 16px; font-weight: 600; font-family: inherit; color: var(--bd-ink); width: 100%; appearance: none;">
+      <select name="product_id" aria-label="Product" style="border: none; background: transparent; font-size: 16px; font-weight: 600; font-family: inherit; color: var(--bd-ink); width: 100%; appearance: none;">
         {% for p in products %}
         <option value="{{ p.id }}" {{ "selected" if p.id == product.id }}>{{ p.canonical_name }}</option>
         {% endfor %}
