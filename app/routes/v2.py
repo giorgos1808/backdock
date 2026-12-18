@@ -23,14 +23,17 @@ from app.services.navigation import safe_return_to
 from app.services.orders import create_order_from_upload
 from app.services.reconciliation import MATCH_THRESHOLD, order_status, reconciliation_summary
 from app.services.scans import allowed_file, create_scan_from_upload
+from app.services.v2_display import document_title, line_progress, line_unit, restored_match_status
 
 CONFIDENCE_FLAG_THRESHOLD = 0.80
 
 v2_bp = Blueprint("v2", __name__, url_prefix="/v2")
 
 FLAGGED_LIMIT = 5
+PHONE_ORDERS_CAP = 60
+DESKTOP_ORDERS_CAP = 300
 RECENT_ORDERS_SCAN_WINDOW = 30
-RESOLVE_ACTIONS = {"reject", "accept_anyway", "reassign"}
+RESOLVE_ACTIONS = {"reject", "accept_anyway", "reassign", "undo"}
 # Skip walks every open exception only when the screen was opened from a
 # global queue (the dashboard queue, the desktop exceptions table). From an
 # order's own receiving screen it stays on that order.
@@ -120,13 +123,16 @@ def _repeat_offender_note(label) -> str | None:
     )
     if count <= 1:
         return None
-    return (
-        f"{_ordinal(count)} short-dated delivery from {supplier} in 90 days. Rejecting adds it to the supplier report."
-    )
+    return f"{_ordinal(count)} short-dated delivery from {supplier} in 90 days."
 
 
 def _today_label() -> str:
     return datetime.now(UTC).strftime("%a %d %b")
+
+
+@v2_bp.context_processor
+def _v2_display_helpers():
+    return {"document_title": document_title, "line_unit": line_unit}
 
 
 OPEN_EXCEPTION_STATUSES = ["unmatched", "expired", "no_order"]
@@ -182,29 +188,23 @@ def _find_in_progress_order():
 
 @v2_bp.route("/", methods=["GET"])
 def dock():
-    order, summary = _find_in_progress_order()
+    order, _summary = _find_in_progress_order()
 
     in_progress = None
     if order is not None:
-        matched = summary["matched_items"]
-        flagged = len(summary["problem_labels"])
-        # Approximation: a flagged label doesn't occupy a specific ordered
-        # line in our schema (no matched_order_item_id when unmatched), so
-        # "waiting" is back-computed to make the three segments foot to the
-        # order's total line count for the progress bar.
-        waiting = max(summary["total_items"] - matched - flagged, 0)
+        progress = line_progress(order)
         started_at = min((label.created_at for label in order.labels), default=order.created_at)
         in_progress = {
             "order": order,
-            "matched": matched,
-            "flagged": flagged,
-            "waiting": waiting,
-            "total": summary["total_items"],
+            "progress": progress,
             "started_at": started_at,
         }
 
+    open_exception_count = ProductLabel.query.filter(
+        ProductLabel.match_status.in_(OPEN_EXCEPTION_STATUSES)
+    ).count()
     flagged_labels = (
-        ProductLabel.query.filter(ProductLabel.match_status != "matched")
+        ProductLabel.query.filter(ProductLabel.match_status.in_(OPEN_EXCEPTION_STATUSES))
         .order_by(ProductLabel.created_at.desc())
         .limit(FLAGGED_LIMIT)
         .all()
@@ -216,6 +216,7 @@ def dock():
         today=_today_label(),
         in_progress=in_progress,
         flagged_labels=flagged_labels,
+        open_exception_count=open_exception_count,
         today_date=date.today(),
     )
 
@@ -228,7 +229,11 @@ ORDER_FILTERS = {
 }
 
 
-def _order_rows(limit=60):
+def _order_rows(limit=None):
+    # Read the cap at call time so tests can patch PHONE_ORDERS_CAP.
+    if limit is None:
+        limit = PHONE_ORDERS_CAP
+    orders_total = SupplierOrder.query.count()
     all_orders = SupplierOrder.query.order_by(SupplierOrder.created_at.desc()).limit(limit).all()
 
     rows = []
@@ -238,8 +243,15 @@ def _order_rows(limit=60):
         status = order_status(order, summary)
         if status["tone"] in ORDER_FILTERS["attention"]:
             needs_attention_count += 1
-        rows.append({"order": order, "reconciliation": summary, "status": status})
-    return rows, needs_attention_count
+        rows.append(
+            {
+                "order": order,
+                "reconciliation": summary,
+                "status": status,
+                "progress": line_progress(order),
+            }
+        )
+    return rows, needs_attention_count, orders_total, orders_total > limit
 
 
 def _filter_order_rows(rows, active_filter):
@@ -249,7 +261,7 @@ def _filter_order_rows(rows, active_filter):
 
 @v2_bp.route("/orders", methods=["GET"])
 def orders():
-    rows, needs_attention_count = _order_rows()
+    rows, needs_attention_count, orders_total, orders_truncated = _order_rows()
     active_filter = request.args.get("filter", "all")
 
     return render_template(
@@ -259,6 +271,9 @@ def orders():
         rows=_filter_order_rows(rows, active_filter),
         active_filter=active_filter,
         needs_attention_count=needs_attention_count,
+        orders_total=orders_total,
+        orders_truncated=orders_truncated,
+        orders_cap=PHONE_ORDERS_CAP,
     )
 
 
@@ -269,9 +284,11 @@ def receiving(order_id):
         abort(404)
 
     summary = reconciliation_summary(order)
+    progress = line_progress(order)
     matched_labels = [label for label in order.labels if label.match_status == "matched"]
     problem_labels = [label for label in order.labels if label.match_status in ("unmatched", "expired")]
     no_order_labels = [label for label in order.labels if label.match_status == "no_order"]
+    handled_labels = [label for label in order.labels if label.match_status in ("rejected", "accepted_expired")]
     started_at = min((label.created_at for label in order.labels), default=order.created_at)
     caller = _return_to()
 
@@ -284,10 +301,11 @@ def receiving(order_id):
         resume_here=_receiving_url(order.id, caller),
         order=order,
         status=order_status(order, summary),
-        summary=summary,
+        progress=progress,
         matched_labels=matched_labels,
         problem_labels=problem_labels,
         no_order_labels=no_order_labels,
+        handled_labels=handled_labels,
         started_at=started_at,
         today_date=date.today(),
     )
@@ -303,6 +321,20 @@ def exception(order_id, label_id):
     queue = _queue_scope()
     next_label = _next_open_label(label, same_order=not queue)
     receiving_path = url_for("v2.receiving", order_id=order_id)
+
+    confirm = request.args.get("confirm")
+    if confirm == "accept_anyway" and label.match_status != "expired":
+        confirm = None
+    elif confirm == "reject" and label.match_status not in OPEN_EXCEPTION_STATUSES:
+        confirm = None
+    elif confirm not in ("reject", "accept_anyway"):
+        confirm = None
+
+    screen_values = {"order_id": order_id, "label_id": label_id}
+    if caller:
+        screen_values["return_to"] = caller
+    if queue:
+        screen_values["scope"] = EXCEPTION_QUEUE_SCOPE
 
     skip_url = None
     if next_label is not None:
@@ -326,6 +358,8 @@ def exception(order_id, label_id):
     resolve_values = {"order_id": order_id, "label_id": label_id}
     if caller:
         resolve_values["return_to"] = caller
+    if queue:
+        resolve_values["scope"] = EXCEPTION_QUEUE_SCOPE
 
     return render_template(
         "v2/exception.html",
@@ -339,6 +373,10 @@ def exception(order_id, label_id):
         back_to_order=back_to_order,
         rescan_url=url_for("v2.camera", **rescan_values),
         resolve_url=url_for("v2.resolve_exception", **resolve_values),
+        confirm=confirm,
+        exception_url=url_for("v2.exception", **screen_values),
+        confirm_reject_url=url_for("v2.exception", **screen_values, confirm="reject"),
+        confirm_accept_url=url_for("v2.exception", **screen_values, confirm="accept_anyway"),
     )
 
 
@@ -361,6 +399,10 @@ def resolve_exception(order_id, label_id):
         if label.match_status != "expired":
             return jsonify({"error": "'accept_anyway' only applies to an expired label"}), 409
         label.match_status = "accepted_expired"
+    elif action == "undo":
+        if label.match_status not in ("rejected", "accepted_expired"):
+            return jsonify({"error": "'undo' only applies to a rejected or marked-down label"}), 409
+        label.match_status = restored_match_status(label)
     elif action == "reassign":
         try:
             item_id = uuid.UUID(str((payload or {}).get("order_item_id")))
@@ -378,9 +420,17 @@ def resolve_exception(order_id, label_id):
         return jsonify(label.to_dict())
 
     caller = _return_to()
-    if caller and _same_path(caller, url_for("v2.receiving", order_id=order_id)):
-        return redirect(caller)
-    return redirect(_receiving_url(order_id, caller))
+    if action == "reassign":
+        if caller and _same_path(caller, url_for("v2.receiving", order_id=order_id)):
+            return redirect(caller)
+        return redirect(_receiving_url(order_id, caller))
+
+    values = {"order_id": order_id, "label_id": label_id}
+    if caller:
+        values["return_to"] = caller
+    if _queue_scope():
+        values["scope"] = EXCEPTION_QUEUE_SCOPE
+    return redirect(url_for("v2.exception", **values))
 
 
 @v2_bp.route("/scan", methods=["GET"])
@@ -840,31 +890,41 @@ DESKTOP_ORDERS_PER_PAGE = 12
 
 @v2_bp.route("/desktop/orders", methods=["GET"])
 def orders_desktop():
-    all_orders = SupplierOrder.query.order_by(SupplierOrder.created_at.desc()).limit(300).all()
+    orders_total = SupplierOrder.query.count()
+    all_orders = SupplierOrder.query.order_by(SupplierOrder.created_at.desc()).limit(DESKTOP_ORDERS_CAP).all()
 
-    rows = []
-    counts = {"all": 0, "attention": 0, "awaiting": 0, "reconciled": 0}
+    built = []
     for order in all_orders:
         summary = reconciliation_summary(order)
         status = order_status(order, summary)
-        counts["all"] += 1
-        for key, predicate in DESKTOP_ORDER_FILTERS.items():
-            if predicate(status):
-                counts[key] += 1
-        rows.append({"order": order, "reconciliation": summary, "status": status})
+        built.append(
+            {
+                "order": order,
+                "reconciliation": summary,
+                "status": status,
+                "progress": line_progress(order),
+            }
+        )
 
     query = request.args.get("q", "").strip().lower()
     if query:
-        rows = [
+        built = [
             row
-            for row in rows
+            for row in built
             if query in (row["order"].supplier_name or "").lower() or query in (row["order"].order_number or "").lower()
         ]
 
+    # Badges describe the rows still on screen after search, not the unfiltered cap.
+    counts = {"all": 0, "attention": 0, "awaiting": 0, "reconciled": 0}
+    for row in built:
+        counts["all"] += 1
+        for key, predicate in DESKTOP_ORDER_FILTERS.items():
+            if predicate(row["status"]):
+                counts[key] += 1
+
     active_filter = request.args.get("filter", "all")
     predicate = DESKTOP_ORDER_FILTERS.get(active_filter)
-    if predicate:
-        rows = [row for row in rows if predicate(row["status"])]
+    rows = [row for row in built if predicate(row["status"])] if predicate else built
 
     page = max(request.args.get("page", default=1, type=int), 1)
     total = len(rows)
@@ -885,6 +945,8 @@ def orders_desktop():
         range_end=start + len(page_rows),
         has_prev=page > 1,
         has_next=start + DESKTOP_ORDERS_PER_PAGE < total,
+        orders_truncated=orders_total > DESKTOP_ORDERS_CAP,
+        orders_cap=DESKTOP_ORDERS_CAP,
     )
 
 
@@ -895,21 +957,15 @@ def order_detail_desktop(order_id):
         abort(404)
 
     summary = reconciliation_summary(order)
-    missing_count = len(summary["missing_items"])
-    expired_count = sum(1 for label in order.labels if label.match_status == "expired")
-    no_order_count = sum(1 for label in order.labels if label.match_status == "no_order")
-    unmatched_count = sum(1 for label in order.labels if label.match_status == "unmatched")
+    progress = line_progress(order)
 
     return render_template(
         "v2/desktop_order_detail.html",
         **_desktop_context("orders"),
         order=order,
         status=order_status(order, summary),
-        summary=summary,
-        missing_count=missing_count,
-        expired_count=expired_count,
-        no_order_count=no_order_count,
-        unmatched_count=unmatched_count,
+        progress=progress,
+        match_threshold=MATCH_THRESHOLD,
         labels=sorted(order.labels, key=lambda label: label.created_at, reverse=True),
     )
 

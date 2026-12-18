@@ -14,7 +14,7 @@
   <a class="bd-row" style="border-top: none; padding: 14px 0;" href="{{ url_for('orders.get_order_document', order_id=order.id) }}" target="_blank" rel="noopener">
     <svg width="28" height="34" viewBox="0 0 24 24" fill="none" stroke="var(--bd-muted)" stroke-width="1.6"><rect x="3" y="2" width="18" height="20" rx="2"></rect><path d="M7 7h10M7 11h10M7 15h6"></path></svg>
     <div class="bd-row__body">
-      <span class="bd-row__title">{{ order.blob_name }}</span>
+      <span class="bd-row__title">{{ document_title(order) }}</span>
       <span class="bd-row__meta">scanned {{ order.created_at.strftime("%H:%M") }}</span>
     </div>
     <span style="font-size: 13px; font-weight: 600; color: var(--bd-steel);">View</span>
@@ -50,9 +50,9 @@
     {% set low = row.name_confidence is not none and row.name_confidence < confidence_threshold %}
     <div class="bd-row {{ 'bd-row--tint-attention' if low }}">
       <div class="bd-row__body">
-        <span class="bd-row__title" style="{{ 'border-bottom: 2px dotted var(--bd-attention);' if low }} display: inline-block;">{{ row.item.product_name }}</span>
+        <span class="bd-row__title">{{ row.item.product_name }}</span>
         {% if low %}
-        <span class="bd-row__meta" style="color: var(--bd-attention);">name {{ "%.2f" | format(row.name_confidence) }} &middot; tap to correct</span>
+        <span class="bd-row__meta" style="color: var(--bd-attention);">name {{ "%.2f" | format(row.name_confidence) }}</span>
         {% elif row.item.unit_price %}
         <span class="bd-row__meta">&euro;{{ "%.2f" | format(row.item.unit_price) }} each</span>
         {% endif %}

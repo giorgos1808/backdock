@@ -12,6 +12,10 @@
       {{ "Rejected and flagged to supplier." if label.match_status == "rejected" else "Accepted anyway and marked down." }}
     </span>
   </div>
+  {% elif label.match_status == "matched" %}
+  <div class="bd-card" style="background: var(--bd-tint-matched-bg); border-color: var(--bd-tint-matched-border);">
+    <span style="font-weight: 600; color: var(--bd-matched);">Matched. Reassign it if this is the wrong line.</span>
+  </div>
   {% else %}
   <div class="bd-card" style="background: {{ 'var(--bd-tint-expired-bg)' if label.match_status == 'expired' else 'var(--bd-tint-attention-bg)' }}; border-color: {{ 'var(--bd-tint-expired-border)' if label.match_status == 'expired' else 'var(--bd-tint-attention-border)' }}; display: flex; gap: 14px;">
     <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="{{ 'var(--bd-expired)' if label.match_status == 'expired' else 'var(--bd-attention)' }}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="flex: none; margin-top: 2px;"><circle cx="12" cy="12" r="9"></circle><path d="M12 7.4v5.2"></path><path d="M12 16.3v.1"></path></svg>
@@ -44,7 +48,7 @@
     <div class="bd-flex" style="align-items: center; gap: 12px; padding: 0 16px 13px;">
       <div class="bd-row__body">
         <span class="bd-row__title">{{ matched_item.product_name }}</span>
-        <span class="bd-row__meta">{{ matched_item.quantity | int if matched_item.quantity else "" }} τεμ &middot; order {{ label.order.order_number or label.order_id }}</span>
+        <span class="bd-row__meta">{% if matched_item.quantity is not none %}{{ matched_item.quantity | int }} {{ line_unit(matched_item) }} &middot; {% endif %}order {{ label.order.order_number or label.order_id }}</span>
       </div>
       <div class="bd-flex-col" style="align-items: flex-end; gap: 1px;">
         <span class="bd-display" style="font-size: 17px; color: var(--bd-matched);">{{ label.match_score | round | int if label.match_score is not none else "—" }}</span>
@@ -61,25 +65,49 @@
   </div>
   {% endif %}
 
-  {% if label.match_status in ("expired", "unmatched", "no_order") %}
+  {% if label.match_status in ("rejected", "accepted_expired") %}
   <div class="bd-flex-col bd-gap-8" style="margin-top: auto; padding-bottom: 4px;">
     <form method="post" action="{{ resolve_url }}">
-      <input type="hidden" name="action" value="reject">
-      <button type="submit" class="bd-btn bd-btn--danger">
-        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12"></path><path d="M18 6L6 18"></path></svg>
-        Reject &amp; flag to supplier
-      </button>
+      <input type="hidden" name="action" value="undo">
+      <button type="submit" class="bd-btn bd-btn--secondary">Undo</button>
     </form>
-
-    {% if label.match_status == "expired" %}
+    <a class="bd-btn bd-btn--primary" href="{{ back_to_order }}">Back to this order</a>
+  </div>
+  {% elif confirm == "reject" %}
+  <div class="bd-flex-col bd-gap-8" style="margin-top: auto; padding-bottom: 4px;">
+    <div class="bd-card">Reject this label and flag it to the supplier?</div>
+    <form method="post" action="{{ resolve_url }}">
+      <input type="hidden" name="action" value="reject">
+      <button type="submit" class="bd-btn bd-btn--danger">Confirm reject</button>
+    </form>
+    <a class="bd-btn bd-btn--secondary" href="{{ exception_url }}">Undo</a>
+    <a class="bd-btn bd-btn--primary" href="{{ back_to_order }}">Back to this order</a>
+  </div>
+  {% elif confirm == "accept_anyway" %}
+  <div class="bd-flex-col bd-gap-8" style="margin-top: auto; padding-bottom: 4px;">
+    <div class="bd-card">Accept this expired item and mark it down?</div>
     <form method="post" action="{{ resolve_url }}">
       <input type="hidden" name="action" value="accept_anyway">
-      <button type="submit" class="bd-btn bd-btn--secondary" style="height: 56px; font-size: 15px;">Accept anyway — mark down</button>
+      <button type="submit" class="bd-btn bd-btn--secondary" style="height: 56px; font-size: 15px;">Confirm mark-down</button>
     </form>
+    <a class="bd-btn bd-btn--secondary" href="{{ exception_url }}">Undo</a>
+    <a class="bd-btn bd-btn--primary" href="{{ back_to_order }}">Back to this order</a>
+  </div>
+  {% elif label.match_status == "matched" or label.match_status in ("expired", "unmatched", "no_order") %}
+  <div class="bd-flex-col bd-gap-8" style="margin-top: auto; padding-bottom: 4px;">
+    {% if label.match_status != "matched" %}
+    <a class="bd-btn bd-btn--danger" href="{{ confirm_reject_url }}">
+      <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12"></path><path d="M18 6L6 18"></path></svg>
+      Reject &amp; flag to supplier
+    </a>
+
+    {% if label.match_status == "expired" %}
+    <a class="bd-btn bd-btn--secondary" style="height: 56px; font-size: 15px;" href="{{ confirm_accept_url }}">Accept anyway — mark down</a>
+    {% endif %}
     {% endif %}
 
-    {% if label.match_status == "unmatched" and label.order.items %}
-    <form method="post" action="{{ resolve_url }}" class="bd-flex" style="gap: 8px;">
+    {% if label.order and label.order.items %}
+    <form id="reassign" method="post" action="{{ resolve_url }}" class="bd-flex" style="gap: 8px;">
       <input type="hidden" name="action" value="reassign">
       <select name="order_item_id" required style="flex-grow: 1; height: 48px; border-radius: 24px; border: 1px solid var(--bd-line); padding: 0 16px; font-size: 14px; background: var(--bd-surface); color: var(--bd-ink);">
         <option value="" disabled selected>Reassign to line&hellip;</option>
@@ -91,10 +119,14 @@
     </form>
     {% endif %}
 
+    {% if label.match_status != "matched" %}
     <div class="bd-btn-row">
       <a class="bd-btn bd-btn--secondary" style="height: 48px;" href="{{ rescan_url }}">Re-scan label</a>
-      <a class="bd-btn bd-btn--secondary" style="height: 48px;" href="{{ back_to_order }}">Back to order</a>
+      <a class="bd-btn bd-btn--secondary" style="height: 48px;" href="{{ back_to_order }}">Back to this order</a>
     </div>
+    {% else %}
+    <a class="bd-btn bd-btn--primary" href="{{ back_to_order }}">Back to this order</a>
+    {% endif %}
   </div>
   {% endif %}
 </div>

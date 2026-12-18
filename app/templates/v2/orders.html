@@ -26,25 +26,27 @@
         <span class="bd-chip bd-chip--{{ {'success': 'success', 'warning': 'warning', 'danger': 'danger', 'neutral': 'neutral'}[row.status.tone] }}">{{ row.status.label }}</span>
       </div>
       <span class="bd-row__meta">
-        {{ row.order.order_number or row.order.id }} &middot; {{ row.order.created_at.strftime("%H:%M") }} &middot;
-        {{ row.reconciliation.matched_items }} of {{ row.reconciliation.total_items }} received
-        {% if row.reconciliation.problem_labels %} &middot; {{ row.reconciliation.problem_labels | length }} unmatched{% endif %}
+        {{ row.order.order_number or row.order.id }} &middot; {{ row.order.created_at.strftime("%d %b %Y · %H:%M") }} &middot;
+        {{ row.progress.matched }} of {{ row.progress.total }} received
+        {% if row.progress.unmatched %} &middot; {{ row.progress.unmatched }} unmatched{% endif %}
+        {% if row.progress.expired %} &middot; {{ row.progress.expired }} expired{% endif %}
+        {% if row.progress.no_order %} &middot; {{ row.progress.no_order }} no order{% endif %}
       </span>
-      {% if row.reconciliation.total_items %}
-      <div class="bd-progress" style="width: 190px; height: 4px;">
-        {% set matched = row.reconciliation.matched_items %}
-        {% set flagged = row.reconciliation.problem_labels | length %}
-        {% set waiting = [row.reconciliation.total_items - matched - flagged, 0] | max %}
-        <div class="bd-progress__seg--matched" style="flex-grow: {{ matched or 0.0001 }};"></div>
-        <div class="bd-progress__seg--expired" style="flex-grow: {{ flagged or 0.0001 }};"></div>
-        <div class="bd-progress__seg--waiting" style="flex-grow: {{ waiting or 0.0001 }};"></div>
-      </div>
+      {% if row.progress.total %}
+      {% with progress=row.progress, progress_style="width: 190px; height: 4px;" %}
+      {% include "v2/_line_progress.html" %}
+      {% endwith %}
       {% endif %}
     </a>
     {% endfor %}
   </div>
+  {% elif orders_total == 0 %}
+  <div class="bd-card bd-empty">No orders yet.</div>
   {% else %}
-  <div class="bd-card bd-empty">No orders match this filter.</div>
+  <div class="bd-card bd-empty">Nothing in this filter.</div>
+  {% endif %}
+  {% if orders_truncated %}
+  <p class="bd-caption" style="text-align: center;">Showing the latest {{ orders_cap }} orders.</p>
   {% endif %}
 </div>
 {% endblock %}
