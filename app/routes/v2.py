@@ -3,6 +3,7 @@ import uuid
 from collections import Counter
 from datetime import UTC, date, datetime, timedelta
 from itertools import chain
+from urllib.parse import parse_qs, urlsplit
 
 from azure.core.exceptions import HttpResponseError
 from flask import Blueprint, abort, jsonify, redirect, render_template, request, url_for
@@ -18,8 +19,10 @@ from app.services.forecasting import (
     range_from_history,
 )
 from app.services.labels import create_label_from_upload
+from app.services.navigation import safe_return_to
 from app.services.orders import create_order_from_upload
 from app.services.reconciliation import MATCH_THRESHOLD, order_status, reconciliation_summary
+from app.services.scans import allowed_file, create_scan_from_upload
 
 CONFIDENCE_FLAG_THRESHOLD = 0.80
 
@@ -28,10 +31,61 @@ v2_bp = Blueprint("v2", __name__, url_prefix="/v2")
 FLAGGED_LIMIT = 5
 RECENT_ORDERS_SCAN_WINDOW = 30
 RESOLVE_ACTIONS = {"reject", "accept_anyway", "reassign"}
+# Skip walks every open exception only when the screen was opened from a
+# global queue (the dashboard queue, the desktop exceptions table). From an
+# order's own receiving screen it stays on that order.
+EXCEPTION_QUEUE_SCOPE = "queue"
+UPLOADS_LIMIT = 40
 
 
 def _wants_json() -> bool:
     return request.accept_mimetypes.best == "application/json" or request.is_json
+
+
+def _return_to() -> str | None:
+    """Allowlisted caller for Back, taken from the ``return_to`` query param."""
+    return safe_return_to(request.args.get("return_to"))
+
+
+def _queue_scope() -> bool:
+    return request.args.get("scope") == EXCEPTION_QUEUE_SCOPE
+
+
+def _same_path(url: str, path: str) -> bool:
+    return urlsplit(url).path.rstrip("/") == path.rstrip("/")
+
+
+def _receiving_url(order_id, caller: str | None = None) -> str:
+    values = {"order_id": order_id}
+    if caller:
+        values["return_to"] = caller
+    return url_for("v2.receiving", **values)
+
+
+def _sticky_caller(caller: str | None, order_id) -> str | None:
+    """The original caller, unwrapping a receiving URL used as ``return_to``.
+
+    Child screens pass the receiving URL itself so Back returns there. That
+    URL may carry the desktop caller as its own ``return_to``; camera and
+    re-scan need the desktop caller, not the receiving URL nested again.
+    """
+    if not caller:
+        return None
+    if not _same_path(caller, url_for("v2.receiving", order_id=order_id)):
+        return caller
+    nested = parse_qs(urlsplit(caller).query).get("return_to", [None])[0]
+    return safe_return_to(nested)
+
+
+def _next_open_label(label, *, same_order: bool):
+    query = ProductLabel.query.filter(
+        ProductLabel.match_status.notin_(["matched", "rejected", "accepted_expired"]),
+        ProductLabel.id != label.id,
+        ProductLabel.order_id.isnot(None),
+    )
+    if same_order:
+        query = query.filter(ProductLabel.order_id == label.order_id)
+    return query.order_by(ProductLabel.created_at.desc()).first()
 
 
 def _ordinal(n: int) -> str:
@@ -66,7 +120,9 @@ def _repeat_offender_note(label) -> str | None:
     )
     if count <= 1:
         return None
-    return f"{_ordinal(count)} short-dated delivery from {supplier} in 90 days. Rejecting adds it to the supplier report."
+    return (
+        f"{_ordinal(count)} short-dated delivery from {supplier} in 90 days. Rejecting adds it to the supplier report."
+    )
 
 
 def _today_label() -> str:
@@ -114,9 +170,7 @@ def _find_in_progress_order():
     through. Not a stored concept (there's no session entity); derived from
     reconciliation state on the fly.
     """
-    orders = (
-        SupplierOrder.query.order_by(SupplierOrder.created_at.desc()).limit(RECENT_ORDERS_SCAN_WINDOW).all()
-    )
+    orders = SupplierOrder.query.order_by(SupplierOrder.created_at.desc()).limit(RECENT_ORDERS_SCAN_WINDOW).all()
     for order in orders:
         if not order.labels:
             continue
@@ -219,10 +273,15 @@ def receiving(order_id):
     problem_labels = [label for label in order.labels if label.match_status in ("unmatched", "expired")]
     no_order_labels = [label for label in order.labels if label.match_status == "no_order"]
     started_at = min((label.created_at for label in order.labels), default=order.created_at)
+    caller = _return_to()
 
     return render_template(
         "v2/receiving.html",
-        back_url=url_for("v2.orders"),
+        back_url=caller or url_for("v2.orders"),
+        return_to=caller,
+        # Exception links point Back here, so leaving for a label keeps the
+        # desktop caller on this screen's own Back link.
+        resume_here=_receiving_url(order.id, caller),
         order=order,
         status=order_status(order, summary),
         summary=summary,
@@ -240,23 +299,46 @@ def exception(order_id, label_id):
     if label is None or label.order_id != order_id:
         abort(404)
 
-    next_label = (
-        ProductLabel.query.filter(
-            ProductLabel.match_status.notin_(["matched", "rejected", "accepted_expired"]),
-            ProductLabel.id != label_id,
-        )
-        .order_by(ProductLabel.created_at.desc())
-        .first()
-    )
+    caller = _return_to()
+    queue = _queue_scope()
+    next_label = _next_open_label(label, same_order=not queue)
+    receiving_path = url_for("v2.receiving", order_id=order_id)
+
+    skip_url = None
+    if next_label is not None:
+        skip_values = {"order_id": next_label.order_id, "label_id": next_label.id}
+        if caller:
+            skip_values["return_to"] = caller
+        if queue:
+            skip_values["scope"] = EXCEPTION_QUEUE_SCOPE
+        skip_url = url_for("v2.exception", **skip_values)
+
+    if caller and _same_path(caller, receiving_path):
+        back_to_order = caller
+    else:
+        back_to_order = _receiving_url(order_id, caller)
+
+    sticky = _sticky_caller(caller, order_id)
+    rescan_values = {"mode": "label", "order_id": order_id}
+    if sticky:
+        rescan_values["return_to"] = sticky
+
+    resolve_values = {"order_id": order_id, "label_id": label_id}
+    if caller:
+        resolve_values["return_to"] = caller
 
     return render_template(
         "v2/exception.html",
-        back_url=url_for("v2.receiving", order_id=order_id),
+        back_url=caller or receiving_path,
         label=label,
         matched_item=label.matched_item,
         match_threshold=MATCH_THRESHOLD,
         repeat_note=_repeat_offender_note(label),
         next_label=next_label,
+        skip_url=skip_url,
+        back_to_order=back_to_order,
+        rescan_url=url_for("v2.camera", **rescan_values),
+        resolve_url=url_for("v2.resolve_exception", **resolve_values),
     )
 
 
@@ -294,7 +376,11 @@ def resolve_exception(order_id, label_id):
 
     if _wants_json():
         return jsonify(label.to_dict())
-    return redirect(url_for("v2.receiving", order_id=order_id))
+
+    caller = _return_to()
+    if caller and _same_path(caller, url_for("v2.receiving", order_id=order_id)):
+        return redirect(caller)
+    return redirect(_receiving_url(order_id, caller))
 
 
 @v2_bp.route("/scan", methods=["GET"])
@@ -303,25 +389,47 @@ def camera():
     if mode not in ("order", "label", "image"):
         mode = "order"
 
-    order = None
-    if mode == "label":
-        order_id = request.args.get("order_id", type=uuid.UUID)
-        order = db.session.get(SupplierOrder, order_id) if order_id else None
-        if order is None:
-            abort(404)
+    order_id = request.args.get("order_id", type=uuid.UUID)
+    # Label mode is per order. Opening it with nothing selected — the dock
+    # camera, or switching back from Order/Image when no order was carried
+    # along — goes to the orders list instead of 404ing an empty lookup.
+    if mode == "label" and order_id is None:
+        return redirect(url_for("v2.orders"))
+
+    order = db.session.get(SupplierOrder, order_id) if order_id else None
+    if mode == "label" and order is None:
+        abort(404)
+    # Order and Image don't require an order. A missing id there just leaves
+    # the Label segment disabled instead of 404ing the whole camera.
+
+    caller = _return_to()
+
+    def mode_url(target: str) -> str:
+        values = {"mode": target}
+        if order is not None:
+            values["order_id"] = order.id
+        if caller:
+            values["return_to"] = caller
+        return url_for("v2.camera", **values)
 
     if mode == "order":
         form_action = url_for("v2.upload_order")
         file_field, accept = "document", "image/*,.pdf"
-        back_url = url_for("v2.dock")
+        back_url = caller or url_for("v2.dock")
+        # ``capture="environment"`` forces the camera and hides the file
+        # picker, so a supplier PDF can't be chosen. Photos still capture.
+        capture = False
     elif mode == "label":
         form_action = url_for("v2.upload_label", order_id=order.id)
         file_field, accept = "image", "image/*"
-        back_url = url_for("v2.receiving", order_id=order.id)
+        back_url = _receiving_url(order.id, caller)
+        capture = True
     else:
-        form_action = url_for("scans.scan")
+        form_values = {"return_to": caller} if caller else {}
+        form_action = url_for("v2.upload_image", **form_values)
         file_field, accept = "image", "image/*"
-        back_url = url_for("v2.dock")
+        back_url = caller or url_for("v2.dock")
+        capture = True
 
     return render_template(
         "v2/camera.html",
@@ -331,6 +439,37 @@ def camera():
         file_field=file_field,
         accept=accept,
         back_url=back_url,
+        capture=capture,
+        order_mode_url=mode_url("order"),
+        label_mode_url=mode_url("label") if order is not None else None,
+        image_mode_url=mode_url("image"),
+    )
+
+
+@v2_bp.route("/scan/image", methods=["POST"])
+def upload_image():
+    """Image mode stays inside v2. v1's ``POST /scan`` JSON body is untouched."""
+    file = request.files.get("image")
+    if file is None or file.filename == "":
+        abort(400)
+    if not allowed_file(file.filename):
+        abort(400)
+
+    try:
+        scan_record = create_scan_from_upload(file)
+    except HttpResponseError:
+        abort(502)
+
+    caller = _return_to()
+    back_values = {"mode": "image"}
+    if caller:
+        back_values["return_to"] = caller
+
+    return render_template(
+        "v2/image_result.html",
+        back_url=url_for("v2.camera", **back_values),
+        scan=scan_record,
+        lines=(scan_record.ocr_text or "").splitlines(),
     )
 
 
@@ -455,12 +594,12 @@ def forecast_index():
     if any_product is not None:
         return redirect(url_for("v2.forecast", product_id=any_product.id))
 
-    return render_template(
-        "v2/forecast.html", active_tab="forecast", today=_today_label(), product=None, products=[]
-    )
+    return render_template("v2/forecast.html", active_tab="forecast", today=_today_label(), product=None, products=[])
 
 
-def _order_history_chart(history, forecast_value, forecast_low, forecast_high, width=560, height=190, pad_x=28, pad_y=24):
+def _order_history_chart(
+    history, forecast_value, forecast_low, forecast_high, width=560, height=190, pad_x=28, pad_y=24
+):
     """Actual order quantities over time for one product, plus one appended
     forecast point with an optional ± error bar. Distinct from
     products._line_chart (v1), which charts *forecast* history over time —
@@ -659,9 +798,7 @@ def dashboard():
     exceptions_queue = [{"label": label, "age": _age(label, now)} for label in open_exceptions[:8]]
 
     labels_today = (
-        ProductLabel.query.filter(ProductLabel.created_at >= today_start)
-        .order_by(ProductLabel.created_at.desc())
-        .all()
+        ProductLabel.query.filter(ProductLabel.created_at >= today_start).order_by(ProductLabel.created_at.desc()).all()
     )
     scores_today = [label.match_score for label in labels_today if label.match_score is not None]
     median_score = round(statistics.median(scores_today)) if scores_today else None
@@ -721,8 +858,7 @@ def orders_desktop():
         rows = [
             row
             for row in rows
-            if query in (row["order"].supplier_name or "").lower()
-            or query in (row["order"].order_number or "").lower()
+            if query in (row["order"].supplier_name or "").lower() or query in (row["order"].order_number or "").lower()
         ]
 
     active_filter = request.args.get("filter", "all")
@@ -841,7 +977,9 @@ def _document_page_boxes(order):
         box = box_pct(field)
         if box:
             confidence = field.get("confidence")
-            boxes.append({**box, "label": label, "confidence": confidence, "tone": _field_confidence_dot_class(confidence)})
+            boxes.append(
+                {**box, "label": label, "confidence": confidence, "tone": _field_confidence_dot_class(confidence)}
+            )
 
     for i, item in enumerate(fields.get("Items", {}).get("valueArray") or []):
         description = ((item.get("valueObject") or {}).get("Description")) or {}
@@ -849,7 +987,12 @@ def _document_page_boxes(order):
         if box:
             confidence = description.get("confidence")
             boxes.append(
-                {**box, "label": f"Line {i + 1}", "confidence": confidence, "tone": _field_confidence_dot_class(confidence)}
+                {
+                    **box,
+                    "label": f"Line {i + 1}",
+                    "confidence": confidence,
+                    "tone": _field_confidence_dot_class(confidence),
+                }
             )
 
     return boxes
@@ -930,15 +1073,17 @@ def forecast_desktop(product_id):
     )
 
 
-@v2_bp.route("/desktop/scans", methods=["GET"])
-def scans_desktop():
-    scans = Scan.query.order_by(Scan.created_at.desc()).limit(40).all()
-    orders_with_docs = SupplierOrder.query.order_by(SupplierOrder.created_at.desc()).limit(40).all()
-    labels = (
-        ProductLabel.query.join(SupplierOrder).order_by(ProductLabel.created_at.desc()).limit(40).all()
-    )
+def _recent_uploads(limit: int = UPLOADS_LIMIT) -> list[dict]:
+    """Newest image scans, order documents, and label photos, merged.
 
-    uploads = sorted(
+    Shared by the desktop scans table and the phone Scans tab so the two
+    lists can't drift into different queries.
+    """
+    scans = Scan.query.order_by(Scan.created_at.desc()).limit(limit).all()
+    orders_with_docs = SupplierOrder.query.order_by(SupplierOrder.created_at.desc()).limit(limit).all()
+    labels = ProductLabel.query.join(SupplierOrder).order_by(ProductLabel.created_at.desc()).limit(limit).all()
+
+    return sorted(
         chain(
             (
                 {
@@ -976,9 +1121,22 @@ def scans_desktop():
         ),
         key=lambda item: item["created_at"],
         reverse=True,
-    )[:40]
+    )[:limit]
 
-    return render_template("v2/desktop_scans.html", **_desktop_context("scans"), uploads=uploads)
+
+@v2_bp.route("/scans", methods=["GET"])
+def scans():
+    return render_template(
+        "v2/scans.html",
+        active_tab="scans",
+        today=_today_label(),
+        uploads=_recent_uploads(),
+    )
+
+
+@v2_bp.route("/desktop/scans", methods=["GET"])
+def scans_desktop():
+    return render_template("v2/desktop_scans.html", **_desktop_context("scans"), uploads=_recent_uploads())
 
 
 @v2_bp.route("/style-tile", methods=["GET"])

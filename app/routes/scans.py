@@ -5,17 +5,10 @@ from flask import Blueprint, Response, current_app, jsonify, render_template, re
 from sqlalchemy import text
 
 from app.extensions import db
-from app.metrics import scans_processed
 from app.models import SEARCH_VECTOR_SQL, Scan, ScanReview
-from app.services.vision import extract_summary
+from app.services.scans import ALLOWED_EXTENSIONS, allowed_file, create_scan_from_upload
 
 scans_bp = Blueprint("scans", __name__)
-
-ALLOWED_EXTENSIONS = {"png", "jpg", "jpeg", "bmp", "gif"}
-
-
-def allowed_file(filename: str) -> bool:
-    return "." in filename and filename.rsplit(".", 1)[1].lower() in ALLOWED_EXTENSIONS
 
 
 @scans_bp.route("/scan", methods=["POST"])
@@ -30,23 +23,10 @@ def scan():
     if not allowed_file(file.filename):
         return jsonify({"error": f"Unsupported file type. Allowed: {sorted(ALLOWED_EXTENSIONS)}"}), 400
 
-    image_bytes = file.read()
-
     try:
-        raw_result = current_app.vision_analyzer.analyze(image_bytes)
+        scan_record = create_scan_from_upload(file)
     except HttpResponseError as exc:
-        scans_processed.add(1, {"outcome": "vision_error"})
         return jsonify({"error": "Azure Image Analysis request failed", "details": str(exc)}), 502
-
-    blob_name, blob_url = current_app.blob_storage.upload(image_bytes, file.filename, file.mimetype)
-    summary = extract_summary(raw_result)
-
-    scan_record = Scan(source_filename=file.filename, content_type=file.mimetype, size_bytes=len(image_bytes), 
-                       blob_name=blob_name, blob_url=blob_url, raw_result=raw_result, **summary)
-
-    db.session.add(scan_record)
-    db.session.commit()
-    scans_processed.add(1, {"outcome": "success"})
 
     response = {"id": str(scan_record.id), "lines": (scan_record.ocr_text or "").splitlines()}
 

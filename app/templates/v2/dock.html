@@ -41,7 +41,7 @@
     {% if flagged_labels %}
     <div class="bd-flex-col bd-gap-8">
       {% for label in flagged_labels %}
-      <a class="bd-card" style="display: flex; align-items: center; gap: 12px; padding: 13px 16px; border-left: 3px solid {{ 'var(--bd-expired)' if label.match_status == 'expired' else 'var(--bd-attention)' }};" href="{{ url_for('v2.exception', order_id=label.order_id, label_id=label.id) }}">
+      <a class="bd-card" style="display: flex; align-items: center; gap: 12px; padding: 13px 16px; border-left: 3px solid {{ 'var(--bd-expired)' if label.match_status == 'expired' else 'var(--bd-attention)' }};" href="{{ url_for('v2.exception', order_id=label.order_id, label_id=label.id, return_to=request.full_path.rstrip('?'), scope='queue') }}">
         <div class="bd-row__body">
           <span class="bd-row__title">{{ label.product_name or "Unrecognised product" }}</span>
           {% if label.match_status == "expired" %}

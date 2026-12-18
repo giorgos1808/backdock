@@ -54,7 +54,7 @@
         <span class="bd-row__meta" style="color: var(--bd-attention);">No line matched &middot; best score {{ label.match_score | round | int if label.match_score is not none else "—" }}</span>
         {% endif %}
       </div>
-      <a class="bd-badge {{ 'bd-badge--expired' if label.match_status == 'expired' else 'bd-badge--attention' }}" style="padding: 6px 11px;" href="{{ url_for('v2.exception', order_id=order.id, label_id=label.id) }}">
+      <a class="bd-badge {{ 'bd-badge--expired' if label.match_status == 'expired' else 'bd-badge--attention' }}" style="padding: 6px 11px;" href="{{ url_for('v2.exception', order_id=order.id, label_id=label.id, return_to=resume_here) }}">
         {{ "Resolve" if label.match_status == "expired" else "Assign" }}
       </a>
     </div>
@@ -82,7 +82,7 @@
           <span class="bd-row__title">{{ label.product_name or "Unrecognised product" }}</span>
           <span class="bd-row__meta" style="color: var(--bd-attention);">This order has no line items to match</span>
         </div>
-        <a class="bd-badge bd-badge--attention" style="padding: 6px 11px;" href="{{ url_for('v2.exception', order_id=order.id, label_id=label.id) }}">Assign</a>
+        <a class="bd-badge bd-badge--attention" style="padding: 6px 11px;" href="{{ url_for('v2.exception', order_id=order.id, label_id=label.id, return_to=resume_here) }}">Assign</a>
       </div>
       {% endfor %}
     </div>
@@ -93,7 +93,7 @@
 
 {% block actionbar %}
 <div class="bd-actionbar" style="flex-direction: row; align-items: center;">
-  <a class="bd-btn bd-btn--primary" href="{{ url_for('v2.camera') }}?mode=label&amp;order_id={{ order.id }}">
+  <a class="bd-btn bd-btn--primary" href="{{ url_for('v2.camera', mode='label', order_id=order.id, return_to=return_to) if return_to else url_for('v2.camera', mode='label', order_id=order.id) }}">
     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9V7a2 2 0 0 1 2-2h2"></path><path d="M17 5h2a2 2 0 0 1 2 2v2"></path><path d="M21 15v2a2 2 0 0 1-2 2h-2"></path><path d="M7 19H5a2 2 0 0 1-2-2v-2"></path><circle cx="12" cy="12" r="3.2"></circle></svg>
     Scan next label
   </a>

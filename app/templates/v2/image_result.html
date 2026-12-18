@@ -1,0 +1,35 @@
+{% extends "v2/base_flow.html" %}
+
+{% block title %}Image scanned — Backdock{% endblock %}
+{% block flow_title %}Image scanned{% endblock %}
+
+{% block content %}
+<div class="bd-content" style="gap: 14px; padding-top: 6px;">
+  <div class="bd-flex-col bd-gap-8">
+    <span class="bd-h2">{{ scan.source_filename }}</span>
+    {% if scan.caption %}
+    <span class="bd-subtle">{{ scan.caption }}</span>
+    {% endif %}
+  </div>
+
+  <div class="bd-card">
+    <span class="bd-eyebrow">Detected text</span>
+    {% if lines %}
+    <ol style="margin: 10px 0 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px;">
+      {% for line in lines %}
+      <li>{{ line }}</li>
+      {% endfor %}
+    </ol>
+    {% else %}
+    <div class="bd-empty">No text detected in this image.</div>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}
+
+{% block actionbar %}
+<div class="bd-actionbar" style="flex-direction: row; align-items: center; gap: 8px;">
+  <a class="bd-btn bd-btn--primary" href="{{ back_url }}">Scan another</a>
+  <a class="bd-btn bd-btn--secondary" href="{{ url_for('v2.scans') }}">All scans</a>
+</div>
+{% endblock %}

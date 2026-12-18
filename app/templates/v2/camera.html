@@ -22,6 +22,8 @@
     .cam-modes { display: flex; gap: 4px; background: rgba(244, 242, 238, 0.1); border-radius: 999px; padding: 4px; }
     .cam-mode { flex-grow: 1; height: 40px; border-radius: 999px; display: flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 500; color: #9ba0a6; text-decoration: none; }
     .cam-mode.is-active { background: #f4f2ee; color: #1b1d1f; font-weight: 600; font-family: var(--bd-font-display); }
+    .cam-mode.is-disabled { opacity: 0.4; cursor: not-allowed; }
+    .cam-mode-hint { margin: -8px 0 0; text-align: center; font-size: 12px; color: #9ba0a6; }
     .cam-shutter-row { display: flex; align-items: center; justify-content: center; }
     .cam-shutter { width: 76px; height: 76px; border-radius: 38px; border: 3px solid rgba(244, 242, 238, 0.85); display: flex; align-items: center; justify-content: center; background: none; cursor: pointer; }
     .cam-shutter__dot { width: 60px; height: 60px; border-radius: 30px; background: #f4f2ee; }
@@ -58,10 +60,17 @@
 
     <div class="cam-controls">
       <div class="cam-modes">
-        <a class="cam-mode {{ 'is-active' if mode == 'order' }}" href="{{ url_for('v2.camera', mode='order') }}">Order</a>
-        <a class="cam-mode {{ 'is-active' if mode == 'label' }}" href="{{ url_for('v2.camera', mode='label', order_id=order.id if order else none) }}">Label</a>
-        <a class="cam-mode {{ 'is-active' if mode == 'image' }}" href="{{ url_for('v2.camera', mode='image') }}">Image</a>
+        <a class="cam-mode {{ 'is-active' if mode == 'order' }}" href="{{ order_mode_url }}">Order</a>
+        {% if label_mode_url %}
+        <a class="cam-mode {{ 'is-active' if mode == 'label' }}" href="{{ label_mode_url }}">Label</a>
+        {% else %}
+        <span class="cam-mode is-disabled" aria-disabled="true">Label</span>
+        {% endif %}
+        <a class="cam-mode {{ 'is-active' if mode == 'image' }}" href="{{ image_mode_url }}">Image</a>
       </div>
+      {% if not label_mode_url %}
+      <p class="cam-mode-hint">Pick an order first to scan a label.</p>
+      {% endif %}
 
       <div class="cam-shutter-row">
         <label class="cam-shutter" for="cam-file">
@@ -74,11 +83,11 @@
         type="file"
         name="{{ file_field }}"
         accept="{{ accept }}"
-        capture="environment"
+        {% if capture %}capture="environment"{% endif %}
         required
       >
 
-      <button type="submit" id="cam-submit" class="bd-btn bd-btn--primary cam-submit" style="display: none;">Use this photo</button>
+      <button type="submit" id="cam-submit" class="bd-btn bd-btn--primary cam-submit" style="display: none;">{% if mode == "order" %}Use this file{% else %}Use this photo{% endif %}</button>
     </div>
   </form>
 </div>

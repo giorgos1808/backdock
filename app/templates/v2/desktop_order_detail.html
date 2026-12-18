@@ -21,7 +21,7 @@
   <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--bd-ink-2)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"></path><path d="M7.5 10.5L12 15l4.5-4.5"></path><path d="M4 20h16"></path></svg>
   <span style="font-size: 13px; font-weight: 500; color: var(--bd-ink-2);">Download</span>
 </a>
-<a class="bd-icon-btn" style="width: auto; padding: 0 17px; gap: 8px; background: var(--bd-steel); color: var(--bd-on-accent);" href="{{ url_for('v2.receiving', order_id=order.id) }}">
+<a class="bd-icon-btn" style="width: auto; padding: 0 17px; gap: 8px; background: var(--bd-steel); color: var(--bd-on-accent);" href="{{ url_for('v2.receiving', order_id=order.id, return_to=request.full_path.rstrip('?')) }}">
   <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="2.5" width="10" height="19" rx="2.5"></rect><path d="M11 18.5h2"></path></svg>
   <span style="font-size: 13px; font-weight: 600;">Continue on phone</span>
 </a>
