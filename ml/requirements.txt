@@ -1,6 +1,6 @@
 azure-ai-ml>=1.19,<2.0
 azure-identity>=1.27.1,<2.0
-azure-keyvault-secrets>=4.8,<5.0
+azure-keyvault-secrets>=4.12.0,<5.0
 # >=3.18.1: 3.18.0 clears the advisories pip-audit reports against older
 # mlflow, through CVE-2026-53995. 3.18.1 is the current dependency-bump floor
 # and stays on that patched side.
