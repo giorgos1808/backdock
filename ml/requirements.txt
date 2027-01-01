@@ -9,7 +9,7 @@ pandas>=3.1.2,<4.0
 scikit-learn>=1.10.0,<2.0
 lightgbm>=4.7.0,<5.0
 psycopg[binary]>=3.3.10,<4.0
-sqlalchemy>=2.0,<3.0
+sqlalchemy>=2.1.10,<3.0
 # >=26.0.1: CVE-2026-25087 / PYSEC-2026-113 (Arrow IPC pre-buffering) is fixed
 # in 23.0.1, and 26.0.1 is the current floor. Also stays clear of pyarrow
 # 17-18, which bundle an unmangled msvcp140.dll that crashes LightGBM on
